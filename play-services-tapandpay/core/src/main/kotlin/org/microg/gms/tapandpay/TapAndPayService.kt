@@ -4,6 +4,7 @@
  */
 package org.microg.gms.tapandpay
 
+import com.google.android.gms.tapandpay.internal.firstparty.EnablePayOnWearRequest
 import android.app.KeyguardManager
 import android.app.PendingIntent
 import android.content.Context
@@ -27,6 +28,9 @@ import com.google.android.gms.common.internal.safeparcel.SafeParcelableSerialize
 import com.google.android.gms.tapandpay.TapAndPayStatusCodes.TAP_AND_PAY_NO_ACTIVE_WALLET
 import com.google.android.gms.tapandpay.firstparty.GetActiveAccountResponse
 import com.google.android.gms.tapandpay.firstparty.GetAllCardsResponse
+import com.google.android.gms.tapandpay.firstparty.CardInfo
+import com.google.android.gms.tapandpay.firstparty.TokenReference
+import com.google.android.gms.tapandpay.firstparty.TokenStatus
 import com.google.android.gms.tapandpay.firstparty.GetSecurityParamsResponse
 import com.google.android.gms.tapandpay.firstparty.IsDeviceRecentlyUnlockedRequest
 import com.google.android.gms.tapandpay.firstparty.IsDeviceRecentlyUnlockedResponse
@@ -45,6 +49,7 @@ import com.google.android.gms.tapandpay.internal.firstparty.SetSelectedTokenRequ
 import com.google.android.gms.tapandpay.issuer.ListTokensRequest
 import com.google.android.gms.tapandpay.issuer.PushTokenizeRequest
 import org.microg.gms.tapandpay.tokenization.TokenizePanActivity
+import org.microg.gms.wearable.WearableImpl
 import org.microg.gms.BaseService
 import org.microg.gms.common.GmsService
 import org.microg.gms.common.GooglePackagePermission
@@ -136,7 +141,26 @@ class TapAndPayImpl(private val context: Context, private val packageName: Strin
 
     override fun getAllCards(request: GetAllCardsRequest?, callbacks: ITapAndPayServiceCallbacks, metadata: ApiMetadata?) {
         Log.d(TAG, "getAllCards()")
-        callbacks.onGetAllCardsResponse(Status.SUCCESS, GetAllCardsResponse(emptyArray(), null, null, null, SparseArray(), ByteArray(0)))
+        val (accountInfo, cards) = if (isFirstParty) WalletStateStore(context).use { store ->
+            val account = store.activeAccount()
+            val pending = account?.let(store::pendingCard)
+            val card = pending?.let { row ->
+                CardInfo().apply {
+                    billingCardId = row.instrumentId
+                    displayName = row.label
+                    tokenDisplayName = row.label
+                    cardNetwork = 3 // Mastercard; GMS fbgl maps jtmv.MASTERCARD to 3.
+                    tokenStatus = TokenStatus().apply {
+                        tokenReference = TokenReference().apply { tokenProvider = 3 }
+                        tokenState = 2 // Pending activation, never report this as tap-ready.
+                        isSelected = false
+                    }
+                }
+            }
+            store.accountInfo() to (card?.let { arrayOf(it) } ?: emptyArray())
+        } else null to emptyArray<CardInfo>()
+        callbacks.onGetAllCardsResponse(Status.SUCCESS,
+            GetAllCardsResponse(cards, accountInfo, null, null, SparseArray(), ByteArray(0)))
     }
 
     override fun setActiveAccount(request: SetActiveAccountRequest?, callbacks: ITapAndPayServiceCallbacks?, metadata: ApiMetadata?) {
@@ -224,8 +248,64 @@ class TapAndPayImpl(private val context: Context, private val packageName: Strin
             callbacks?.onByteArray(Status.INTERNAL_ERROR, byteArrayOf())
             return
         }
-        Log.d(TAG, "Not yet implemented: tokenization(${data?.toBase64(Base64.NO_WRAP)})")
+        // The protobuf may contain account and session information. Keep only the
+        // operation and outcome in logs; never log the payload, even as base64.
+        Log.d(TAG, "tokenization: unsupported operation; returning DEVELOPER_ERROR via onByteArray")
         callbacks?.onByteArray(Status(CommonStatusCodes.DEVELOPER_ERROR, "Unimplemented"), byteArrayOf())
+    }
+
+    private fun openPhoneWalletForWatch(): Boolean {
+        val role = runCatching { android.provider.Settings.Secure.getString(context.contentResolver, "petal_wear_role") }.getOrNull()
+        if (role != "watch") return false
+        return try {
+            val um = context.getSystemService(android.os.UserManager::class.java) ?: return false
+            val me = android.os.Process.myUserHandle()
+            // parent = lowest other user in our profile group (getProfileParent wants MANAGE_USERS)
+            val parent = um.userProfiles.filter { it != me }.minByOrNull { it.hashCode() } ?: return false
+            val nodeId = WearableImpl.getInstance(context).localNodeId
+            val accountName = WalletStateStore(context).use { it.activeAccount()?.name }
+            val intent = Intent(context, TokenizePanActivity::class.java).apply {
+                action = TokenizePanActivity.ACTION
+                putExtra(TokenizePanActivity.EXTRA_WEAR_HANDOFF, true)
+                putExtra(TokenizePanActivity.EXTRA_WEAR_NODE_ID, nodeId)
+                putExtra(TokenizePanActivity.EXTRA_ACCOUNT_NAME, accountName)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            }
+            Context::class.java.getMethod("startActivityAsUser", Intent::class.java, android.os.UserHandle::class.java)
+                .invoke(context, intent, parent)
+            true
+        } catch (e: Exception) {
+            Log.w(TAG, "couldn't open phone card setup from the watch", (e as? java.lang.reflect.InvocationTargetException)?.cause ?: e)
+            false
+        }
+    }
+
+    override fun enablePayOnWear(request: EnablePayOnWearRequest?, callbacks: ITapAndPayServiceCallbacks?, metadata: ApiMetadata?) {
+        if (!isFirstParty) {
+            callbacks?.onStatus(Status.INTERNAL_ERROR)
+            return
+        }
+        // gnpt: no payable card for this wallet -> 15001. Same answer stock gives a cardless watch; Wallet then
+        // carries on to passes instead of sitting on a blank screen waiting for us
+        Log.d(TAG, "enablePayOnWear(${request?.durationMillis}ms): no payment card on this device")
+        callbacks?.onStatus(Status(15001))
+    }
+
+    override fun showWearCardManagementView(callbacks: ITapAndPayServiceCallbacks?, apiMetadata: ApiMetadata?) {
+        if (!isFirstParty) {
+            callbacks?.onStatus(Status.INTERNAL_ERROR)
+            return
+        }
+        // petal 2-in-1: the watch profile asks its parent user to run microG's
+        // card setup with this watch node and the account the user imported.
+        if (openPhoneWalletForWatch()) {
+            Log.d(TAG, "showWearCardManagementView: opened phone card setup in the parent user")
+            callbacks?.onStatus(Status.SUCCESS)
+            return
+        }
+        // a real paired phone would get this over the data layer; no such route here, say so honestly
+        Log.d(TAG, "showWearCardManagementView: no supported phone handoff; returning API_NOT_CONNECTED")
+        callbacks?.onStatus(Status(CommonStatusCodes.API_NOT_CONNECTED, "Wear phone handoff is not available"))
     }
 
     override fun firstPartyTokenizePan(request: FirstPartyTokenizePanRequest?, callbacks: ITapAndPayServiceCallbacks?, apiMetadata: ApiMetadata?) {

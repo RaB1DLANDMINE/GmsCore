@@ -22,6 +22,8 @@
             android:name="org.microg.gms.pay.PayActivity"
             android:exported="true"
             android:process=":ui" />
+        <activity android:name="org.microg.gms.pay.PassDetailsActivity"
+            android:exported="false" android:process=":ui" />
 
         <service android:name="org.microg.gms.pay.PayService">
             <intent-filter>

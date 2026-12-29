@@ -14,6 +14,7 @@
     <string name="fido_transport_selection_body">Security keys work with Bluetooth, NFC, and USB. Choose how you want to use your key.</string>
     <string name="fido_biometric_prompt_title">Verify your identity</string>
     <string name="fido_biometric_prompt_body">"%1$s needs to verify it's you."</string>
+    <string name="fido_wear_account_copy">Watch account copy for %1$s</string>
     <string name="fido_usb_title">Connect your USB security key</string>
     <string name="fido_usb_prompt_body">Connect your security key to the USB port or connect it with an USB cable. If your key has a button or a gold disc, tap it now.</string>
     <string name="fido_nfc_title">Connect your NFC security key</string>

@@ -66,7 +66,14 @@ class ThirdPartyPayServiceImpl : IThirdPartyPayService.Stub() {
     }
 
     override fun getPendingForWalletOnWear(request: GetPendingIntentForWalletOnWearRequest?, callback: IPayServiceCallbacks?) {
-        Log.d(TAG, "getPendingForWalletOnWear Not yet implemented")
+        // This request has a PendingIntent callback, not a fire-and-forget contract.
+        // Without a supported Wear handoff there is no activity we can truthfully
+        // return. Complete the request rather than leaving the caller waiting.
+        Log.d(TAG, "getPendingForWalletOnWear: no supported Wear handoff available")
+        callback?.onPendingIntent(
+            Status(CommonStatusCodes.DEVELOPER_ERROR, "Wear Wallet handoff is not implemented"),
+            null
+        )
     }
 
     override fun getMdocCredential(request: GetMdocCredentialRequest?, callback: IPayServiceCallbacks?) {

@@ -12,6 +12,9 @@ dependencies {
     api project(':play-services-pay')
 
     implementation project(':play-services-base-core')
+    // wallet passes ride the tapandpay backend client (same envelope/auth)
+    implementation project(':play-services-tapandpay-core')
+    implementation 'com.google.zxing:core:3.5.2'
 
     implementation "org.jetbrains.kotlin:kotlin-stdlib-jdk7:$kotlinVersion"
     implementation "org.jetbrains.kotlinx:kotlinx-coroutines-core:$coroutineVersion"

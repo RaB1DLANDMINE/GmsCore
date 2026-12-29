@@ -61,9 +61,6 @@ public class DroidGuardApiClient extends GmsClient<IDroidGuardService> {
                     Log.w(TAG, "DroidGuardInitReply suggests additional actions in main thread");
                     Bundle bundle = (Bundle) reply.object;
                     if (bundle != null) {
-                        for (String key : bundle.keySet()) {
-                            Log.d(TAG, "reply.object[" + key + "] = " + bundle.get(key));
-                        }
                         handleDroidGuardData(reply.pfd, (Bundle) reply.object);
                     }
                 }
@@ -71,6 +68,15 @@ public class DroidGuardApiClient extends GmsClient<IDroidGuardService> {
             openHandles++;
             return new DroidGuardHandleImpl(this, request, handle);
         } catch (Exception e) {
+            Throwable cause = e;
+            for (int i = 0; i < 5 && cause.getCause() != null; i++) cause = cause.getCause();
+            StackTraceElement[] frames = cause.getStackTrace();
+            if (cause instanceof UnsatisfiedLinkError && cause.getMessage() != null) {
+                String reason = cause.getMessage().replaceAll("[A-Za-z0-9_+=-]{32,}", "<redacted>");
+                Log.w(TAG, "Native loader: " + reason.substring(0, Math.min(500, reason.length())));
+            }
+            Log.w(TAG, "Handle initialization failed: " + cause.getClass().getSimpleName()
+                    + (frames.length == 0 ? "" : " at " + frames[0]));
             return new DroidGuardHandleImpl(this, request, "Initialization failed: " + e);
         }
     }

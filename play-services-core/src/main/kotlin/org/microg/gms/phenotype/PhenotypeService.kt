@@ -6,6 +6,8 @@
 package org.microg.gms.phenotype
 
 import android.os.Parcel
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import com.google.android.gms.common.api.Status
 import com.google.android.gms.common.api.internal.IStatusCallback
@@ -18,17 +20,43 @@ import org.microg.gms.BaseService
 import org.microg.gms.common.GmsService
 import org.microg.gms.common.PackageUtils
 import org.microg.gms.utils.warnOnTransactionIssues
+import java.util.concurrent.atomic.AtomicBoolean
 
 private const val TAG = "PhenotypeService"
+internal const val PHONE_WALLET = "com.google.android.apps.walletnfcrel"
+internal const val PHONE_WALLET_CONFIG = "$PHONE_WALLET#$PHONE_WALLET"
+
+private var notifiedOverrides = false
+private val scheduledWalletRefresh = AtomicBoolean()
 
 class PhenotypeService : BaseService(TAG, GmsService.PHENOTYPE) {
     override fun handleServiceRequest(callback: IGmsCallbacks, request: GetServiceRequest?, service: GmsService?) {
+        // first client this process: make sure apps we override flags for re-pull their snapshot
+        if (!notifiedOverrides) {
+            notifiedOverrides = true
+            PhenotypeUpdateNotifier.notify(this)
+        }
         val packageName = PackageUtils.getAndCheckCallingPackage(this, request?.packageName)
         callback.onPostInitComplete(0, PhenotypeServiceImpl(packageName).asBinder(), null)
+        if (packageName == PHONE_WALLET && scheduledWalletRefresh.compareAndSet(false, true)) {
+            val appContext = applicationContext
+            // Wallet registers its in-process flag consumer after making the service connection.
+            Handler(Looper.getMainLooper()).postDelayed({
+                PhenotypeUpdateNotifier.notify(appContext, PHONE_WALLET)
+            }, 1500L)
+        }
     }
 }
 
-private val CONFIGURATION_OPTIONS = mapOf(
+internal val CONFIGURATION_OPTIONS = mapOf(
+    PHONE_WALLET_CONFIG to arrayOf(Flag("45707401", true, 0)), // Android AppSearch fallback
+    // petal 2-in-1 watch Wallet (repacked .petalwear twin and the stock name, in case)
+    "wear_tapandpay#com.google.android.apps.walletnfcrel.petalwear" to arrayOf(
+        Flag("45387747", true, 0), // wear Wallet: show passes (loyalty/tickets/boarding). server turns it on for real watches
+    ),
+    "wear_tapandpay#com.google.android.apps.walletnfcrel" to arrayOf(
+        Flag("45387747", true, 0), // wear Wallet: show passes (loyalty/tickets/boarding). server turns it on for real watches
+    ),
     "com.google.android.apps.search.assistant.mobile.user#com.google.android.googlequicksearchbox" to arrayOf(
         // Enable Gemini voice input for all devices
         Flag("45477527", true, 0),
@@ -237,12 +265,18 @@ class PhenotypeServiceImpl(val packageName: String?) : IPhenotypeService.Stub() 
 
     override fun getConfigurationSnapshotWithToken(callbacks: IPhenotypeCallbacks, packageName: String?, user: String?, p3: String?) {
         Log.d(TAG, "getConfigurationSnapshotWithToken($packageName, $user, $p3)")
-        if (packageName in CONFIGURATION_OPTIONS.keys) {
-            callbacks.onConfiguration(Status.SUCCESS, configurationsResult(arrayOf(Configuration().apply {
+        if (packageName in CONFIGURATION_OPTIONS.keys &&
+            (packageName != PHONE_WALLET_CONFIG || this.packageName == PHONE_WALLET)) {
+            val result = configurationsResult(arrayOf(Configuration().apply {
                 id = 0
                 flags = CONFIGURATION_OPTIONS[packageName]
                 removeNames = emptyArray()
-            })))
+            }))
+            if (packageName == PHONE_WALLET_CONFIG) {
+                result.snapshotToken = "microg-wallet-platform-search-v1"
+                Log.d(TAG, "Served Wallet platform AppSearch flag")
+            }
+            callbacks.onConfiguration(Status.SUCCESS, result)
         } else {
             callbacks.onConfiguration(Status.SUCCESS, configurationsResult())
         }

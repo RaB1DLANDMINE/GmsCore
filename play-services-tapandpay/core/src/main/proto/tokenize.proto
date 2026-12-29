@@ -2,11 +2,11 @@
 // SPDX-License-Identifier: Apache-2.0
 syntax = "proto2";
 package org.microg.gms.tapandpay.backend.proto;
+import "payments_privacy.proto";
 
 // Recovered from GMS 26.44.32 protobuf-lite message-info strings (same method as
-// wallet_setup.proto). These cover the tapandpay tokenization ATTESTATION primitive only
-// (GET_NONCE + DroidGuard verdict). The full tokenizecard request (iyhp) is the tokenization
-// engine and is intentionally NOT modelled here.
+// wallet_setup.proto). The saved-card tokenize request is a recovered subset;
+// its backend acceptance and the subsequent payment-bundle provisioning remain unverified.
 
 // iyna (t/security/getnonce request) is empty.
 message GetNonceRequest {}
@@ -14,6 +14,90 @@ message GetNonceRequest {}
 // iynb: newMessageInfo "...\u0001\n" {"b"} -> field 1 is bytes.
 message GetNonceResponse {
     optional bytes nonce = 1;
+}
+
+// iycz: card reference. Stock tokenizes the iycz returned by checkeligibility (iyeo field9 -> gotg.d);
+// the bare instrument_id form (gotg.Q) is only a fallback.
+message CardReference {
+    optional string instrument_id = 1;
+    optional bytes field2 = 2 [(redacted) = true];
+    optional string field3 = 3;
+}
+
+// iyhk device info (gpbr.b). Field numbers decoded from message-info; subset gpbr.b fills with
+// values microG can source. Enum fields are included with their recovered wire values.
+message TokenizeDeviceInfo {
+    optional string brand = 2;             // Build.BRAND
+    optional string manufacturer = 3;      // Build.MANUFACTURER
+    optional string model = 4;             // Build.MODEL
+    optional string network_operator = 5;  // TelephonyManager.getNetworkOperator()
+    optional int32 network_type = 6;       // iyhi: UNKNOWN=0, CELLULAR=1, WIFI=2
+    optional string os_version = 9;        // Build.VERSION.RELEASE
+    optional string timezone = 10;         // TimeZone.getDefault().getID()
+    optional int32 timezone_source = 11;   // iyhj: CARRIER=1 (auto_time_zone), USER=2
+    optional int32 device_type = 13;       // iyld: MOBILE=1, TABLET=2
+    // Omitted like stock without permissions: 1/7/8 (last two digits of phone/IMEI/serial),
+    // 12 (last known location), 14 (secure-element id, MSE only), 15/16 (SIM details, flag-gated).
+}
+
+// iyhp tokenize request. Candidate subset for a saved card-on-file tokenization;
+// manual-entry/push/cobadged-only fields (f,o,g,p,r,oneof) are omitted. Field numbers from message-info;
+// hasbit indices cross-checked against gowy/gosb (e=bit0, g=bit1, i=bit2, j=bit3, k=bit4).
+message TokenizeCardRequest {
+    optional CardReference card = 1;            // iyhp.e
+    optional bytes eligibility_receipt = 2 [(redacted) = true]; // iyhp.f = gotg.f = iyeo field1
+    optional string verdict = 3;               // iyhp.h = iycv.c (DroidGuard verdict string)
+    optional TokenizeDeviceInfo device = 5;    // iyhp.j (gpbr.b)
+    optional bytes crypto_parameters = 6;      // iyhp.k = iyfu; MCBP (gniy) sends an empty present message
+    optional string session_id = 7;            // iyhp.l = gotg.m
+    optional string cardholder_name = 8;       // iyhp.m = btrw.c(gotg.n): null-to-empty, NOT base64
+    optional string calling_package = 9;       // iyhp.n = btrw.c(gotg.D): plain package name
+    optional AttestationContext attestation = 12; // iyhp.i
+    optional int32 entry_point = 16;           // iyhp.q = iylx: HCE=1, MSE=2
+}
+
+// iyhr tokenize response. Field 2 is the delivery descriptor (iygf), while field 4 is the
+// base64-encoded ifpv bundle passed to gnhh.d. Field 3 is the opaque bundle handle.
+// Unknown fields are retained by Wire for the provisioning step.
+message TokenizeCardResponse {
+    optional PaymentBundleDelivery payment_bundle = 2;      // iyhr.d = iygf
+    optional bytes bundle_handle = 3 [(redacted) = true];    // iyhr.e
+    optional string payment_bundle_base64 = 4 [(redacted) = true]; // iyhr.f
+    optional bytes tokenization_state = 5 [(redacted) = true]; // iyhr.g -> gotg.S
+    optional string field6 = 6 [(redacted) = true];
+    optional string field7 = 7 [(redacted) = true];
+    optional int64 field8 = 8;
+    optional string field9 = 9 [(redacted) = true];
+    repeated bytes field10 = 10 [(redacted) = true];         // iygu
+    optional int32 status = 11;        // iyhr.c = iylg: IDV_UNKNOWN=0, DECLINED=1, APPROVED=2, ACTIVATION_REQUIRED=3
+    optional bytes secondary_bundle = 12 [(redacted) = true]; // iyhr.m = iyhq (cobadged)
+    optional int64 field13 = 13;
+    optional bytes field14 = 14 [(redacted) = true];
+    optional int64 field15 = 15;
+}
+
+// iygf: delivery option controls how gnhh installs the payload.
+// 1=deferred, 2=included, 3=conversion. Its oneof fields 2/3 carry metadata.
+message PaymentBundleDelivery {
+    optional int32 delivery_option = 1;
+    optional bytes deferred_metadata = 2;
+    optional bool deferred_flag = 3; // gnhh.a treats true as a long retry delay
+    optional int32 converted_bundle_type = 4;
+}
+
+// iygr, t/cardtokenization/savetoplatform (govw.i): links the Payments verification's
+// integrator callback data to the tokenized card.
+message SaveToPlatformRequest {
+    optional bytes callback_data = 1 [(redacted) = true];
+    optional CardReference card = 2;
+    optional string session_id = 3;
+    optional int32 tokenization_method = 4; // iylx: HCE=1
+}
+// iygs. gotg.o(): status 2 or 3 means the card was saved to the platform.
+message SaveToPlatformResponse {
+    optional int32 status = 1;
+    optional int64 field2 = 2;
+    optional bytes field3 = 3 [(redacted) = true];
 }
 
 // iycv (built by gnnx.c, attached to the tokenize request as iyhp.i).
@@ -25,4 +109,42 @@ message AttestationContext {
     optional bytes nonce = 3;        // the GET_NONCE bytes the verdict was computed over
     optional string fingerprint = 5; // Build.FINGERPRINT
     optional int32 status = 6;       // iycu.STATUS_SUCCESS = 1
+}
+
+// iyej, t/cardtokenization/checkeligibility (Cgoto step 10 + gorg). Saved-card subset: stock sends the
+// Payments verification callback data (field9) when present, otherwise the card reference (field1).
+message CheckEligibilityRequest {
+    optional CardReference card = 1;
+    optional TokenizeDeviceInfo device = 2;
+    optional bool new_card = 3;                         // gotg.l != 2 (2 = saved card picked by SelectCard)
+    optional string session_id = 4;
+    optional int32 client_type = 5;                     // iyjn: WALLET=1
+    repeated int32 supported_tsps = 6 [packed = true];  // gokt.c (iylt)
+    optional string calling_package = 7;
+    optional bytes callback_data = 9 [(redacted) = true];
+    repeated int32 supported_bundles = 10 [packed = true]; // gokt.b() (iylk)
+    repeated int32 capabilities = 13 [packed = true];   // gmyb.b(): MAESTRO=2, SAVE_TO_PLATFORM=3
+    optional int32 entry_point = 15;                    // gotg.X = EXTRA_TOKENIZATION_ENTRY_POINT
+    optional string deeplink_url = 16;
+    optional int32 tokenization_method = 19;            // iylx: HCE=1
+}
+// iyeo (Cgoto.iY): receipt -> gotg.f, bundle type -> gotg.z, card -> gotg.d, issuer ToS -> g/h/k.
+message CheckEligibilityResponse {
+    optional bytes eligibility_receipt = 1 [(redacted) = true];
+    optional int32 tsp = 2;                   // iylt; NONE=0 means the card is not supported
+    optional bytes issuer_tos = 3;            // oneof: iyhf
+    optional string issuer_tos_url = 4;       // oneof
+    optional string issuer_tos_text = 7;      // gotg.g
+    optional CardReference card = 9;
+    optional int32 bundle_type = 10;          // iylk
+    optional bytes field13 = 13 [(redacted) = true]; // iyel
+    optional bytes cobadged = 15 [(redacted) = true]; // iyek
+    optional bytes field17 = 17 [(redacted) = true]; // iyem
+}
+
+// iyhf: issuer terms content shown by AcceptTosActivity (TOS_CONTENT_TYPE = 1, TOS_CONTENT = 2).
+message IssuerTosContent {
+    optional string content_type = 1;
+    optional string content = 2;
+    optional bytes field3 = 3 [(redacted) = true];
 }

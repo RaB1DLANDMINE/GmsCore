@@ -31,6 +31,7 @@ import com.google.android.gms.wearable.internal.AmsEntityUpdateParcelable;
 import com.google.android.gms.wearable.internal.AncsNotificationParcelable;
 import com.google.android.gms.wearable.internal.CapabilityInfoParcelable;
 import com.google.android.gms.wearable.internal.ChannelEventParcelable;
+import com.google.android.gms.wearable.internal.IRpcResponseCallback;
 import com.google.android.gms.wearable.internal.IWearableListener;
 import com.google.android.gms.wearable.internal.MessageEventParcelable;
 import com.google.android.gms.wearable.internal.NodeParcelable;
@@ -68,6 +69,18 @@ public abstract class WearableListenerService extends Service implements Capabil
     }
 
     public void onConnectedNodes(List<Node> connectedNodes) {
+    }
+
+    /** Request/reply Wear RPC hook. Services that do not implement it reject the request. */
+    @PublicApi(exclude = true)
+    public void onRequestReceived(MessageEventParcelable request, IRpcResponseCallback callback) {
+        if (callback != null) {
+            try {
+                callback.onRpcResponse(false, null);
+            } catch (RemoteException e) {
+                Log.w(TAG, "requester disconnected", e);
+            }
+        }
     }
 
     @Override
@@ -223,6 +236,11 @@ public abstract class WearableListenerService extends Service implements Capabil
                     WearableListenerService.this.onNotificationReceived(notification);
                 }
             });
+        }
+
+        @Override
+        public void onRequestReceived(final MessageEventParcelable request, final IRpcResponseCallback callback) throws RemoteException {
+            post(() -> WearableListenerService.this.onRequestReceived(request, callback));
         }
 
         @Override

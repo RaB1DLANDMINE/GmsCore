@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 syntax = "proto2";
 package org.microg.gms.tapandpay.backend.proto;
+import "payments_privacy.proto";
 
 // GMS 26.44.32 gwdr.b -> jjej: locally encoded, not a bearer credential.
 message PaymentsClientToken {
@@ -10,7 +11,7 @@ message PaymentsClientToken {
 }
 // iewb. Unknown capabilities / nested context messages deliberately omitted.
 message PaymentsContext {
-    optional bytes session_data = 2;
+    optional bytes session_data = 2 [(redacted) = true];
     optional string locale = 7;
     optional int32 platform = 8;
     optional int64 version_code = 9;

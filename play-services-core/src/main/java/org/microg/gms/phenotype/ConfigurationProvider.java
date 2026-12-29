@@ -21,25 +21,52 @@ import android.content.ContentValues;
 import android.database.Cursor;
 import android.database.MatrixCursor;
 import android.net.Uri;
+import android.provider.Settings;
 import android.util.Log;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
+import com.google.android.gms.phenotype.Flag;
+
+import org.microg.gms.common.PetalWearAlias;
+
 public class ConfigurationProvider extends ContentProvider {
     private static final String TAG = "GmsPhenotypeCfgProvider";
+    private static final String WATCH_CONFIG = "wear_tapandpay";
+    private static final String WALLET = "com.google.android.apps.walletnfcrel";
+
     @Override
     public boolean onCreate() {
-        Log.d(TAG, "unimplemented Method: onCreate");
-        return false;
+        return true;
     }
 
     @Nullable
     @Override
     public Cursor query(@NonNull Uri uri, @Nullable String[] projection, @Nullable String selection, @Nullable String[] selectionArgs, @Nullable String sortOrder) {
-        selection = Uri.decode(uri.getLastPathSegment());
-        if (selection == null) return null;
-        return new MatrixCursor(new String[]{"key", "value"});
+        MatrixCursor cursor = new MatrixCursor(new String[]{"key", "value"});
+        String caller = getCallingPackage();
+        if (!WALLET.equals(caller) && !(WALLET + PetalWearAlias.SUFFIX).equals(caller)) return cursor;
+        if (getContext() == null || !"watch".equals(Settings.Secure.getString(
+                getContext().getContentResolver(), "petal_wear_role"))) return cursor;
+        if (!WALLET.equals(PetalWearAlias.canonical(getContext().getPackageManager(), caller))) return cursor;
+
+        // getPathSegments() already decodes the escaped '#' in a Phenotype namespace.
+        if (uri.getPathSegments().size() != 1) return cursor;
+        String namespace = uri.getLastPathSegment();
+        if (!WATCH_CONFIG.equals(namespace) && !(WATCH_CONFIG + "#" + WALLET).equals(namespace)
+                && !(WATCH_CONFIG + "#" + caller).equals(namespace)) return cursor;
+
+        Flag[] flags = PhenotypeServiceKt.getCONFIGURATION_OPTIONS().get(WATCH_CONFIG + "#" + caller);
+        if (flags != null) {
+            for (Flag flag : flags) {
+                if (flag.dataType == Flag.DATA_TYPE_BOOL) {
+                    cursor.addRow(new Object[]{flag.name, Boolean.toString(flag.getBool())});
+                }
+            }
+        }
+        Log.d(TAG, "Served " + cursor.getCount() + " legacy watch Wallet flags");
+        return cursor;
     }
 
     @Nullable

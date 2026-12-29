@@ -30,36 +30,7 @@
         android:label="@string/perm_c2dm_send_label"
         android:permissionGroup="android.permission-group.NETWORK"
         android:protectionLevel="privileged|signature" />
-    <permission
-        android:name="com.google.android.gtalkservice.permission.GTALK_SERVICE"
-        android:label="@string/perm_gtalk_svc_label"
-        android:permissionGroup="android.permission-group.MESSAGES"
-        android:protectionLevel="signature" />
-
-    <permission-tree
-        android:name="com.google.android.googleapps.permission.GOOGLE_AUTH"
-        android:icon="@drawable/proprietary_auth_ic_scope_icon_default" />
-
-    <permission
-        android:name="com.google.android.googleapps.permission.GOOGLE_AUTH.cp"
-        android:description="@string/permission_service_cp_description"
-        android:label="@string/permission_service_cp_label"
-        android:protectionLevel="dangerous" />
-    <permission
-        android:name="com.google.android.googleapps.permission.GOOGLE_AUTH.local"
-        android:description="@string/permission_service_local_description"
-        android:label="@string/permission_service_local_label"
-        android:protectionLevel="dangerous" />
-    <permission
-        android:name="com.google.android.googleapps.permission.GOOGLE_AUTH.mail"
-        android:description="@string/permission_service_mail_description"
-        android:label="@string/permission_service_mail_label"
-        android:protectionLevel="dangerous" />
-    <permission
-        android:name="com.google.android.googleapps.permission.GOOGLE_AUTH.writely"
-        android:description="@string/permission_service_writely_description"
-        android:label="@string/permission_service_writely_label"
-        android:protectionLevel="dangerous" />
+    <!-- petal's system GSF already owns GTALK_SERVICE and the legacy GOOGLE_AUTH permission tree. -->
 
     <permission
         android:name="com.google.android.gms.permission.ACTIVITY_RECOGNITION"
@@ -138,6 +109,10 @@
 
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- real wear os watches talk rfcomm, gms has these too -->
+    <uses-permission android:name="android.permission.BLUETOOTH" />
+    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
@@ -173,6 +148,12 @@
 
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+
+    <!-- stock gms defines this; flag clients only accept phenotype.UPDATE from whoever holds it. signature = only us -->
+    <permission
+        android:name="com.google.android.gms.permission.PHENOTYPE_UPDATE_BROADCAST"
+        android:protectionLevel="signature" />
+    <uses-permission android:name="com.google.android.gms.permission.PHENOTYPE_UPDATE_BROADCAST" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission
         android:name="android.permission.CHANGE_DEVICE_IDLE_TEMP_WHITELIST"
@@ -206,6 +187,21 @@
         android:multiArch="true"
         android:networkSecurityConfig="@xml/network_security_config"
         android:theme="@style/Theme.App">
+
+        <receiver
+            android:name="org.microg.gms.phenotype.PhenotypeUpdateNotifier"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.PACKAGE_ADDED" />
+                <action android:name="android.intent.action.PACKAGE_REPLACED" />
+                <data android:scheme="package" />
+            </intent-filter>
+        </receiver>
+
 
         <library android:name="com.google.android.gms" />
 
@@ -418,6 +414,18 @@
             </intent-filter>
         </receiver>
 
+        <!-- debug: adb-triggered CryptAuth device_key+authzen enroll + SignCrypt self-test for the Wear transfer -->
+        <receiver
+            android:name="org.microg.gms.cryptauth.CryptAuthEnrollReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="org.microg.gms.cryptauth.ENROLL" />
+                <action android:name="org.microg.gms.cryptauth.FIDO_ENROLL" />
+                <action android:name="org.microg.gms.cryptauth.FIDO_WEAR_SYNC" />
+                <action android:name="org.microg.gms.cryptauth.FIDO_WEAR_ENROLL" />
+            </intent-filter>
+        </receiver>
+
         <!-- Car -->
 
         <service android:name="org.microg.gms.car.CarService">
@@ -460,6 +468,7 @@
         <activity
             android:name="com.google.android.gms.wearable.consent.TermsOfServiceActivity"
             android:process=":ui"
+            android:theme="@style/Theme.App.Translucent"
             android:configChanges="screenSize|orientation|keyboardHidden">
             <intent-filter>
                 <action android:name="com.google.android.gms.wearable.TOS"/>
@@ -1428,6 +1437,30 @@
             </intent-filter>
         </service>
 
+        <service android:name="org.microg.gms.smartdevice.SourceDirectTransferService" android:exported="true">
+            <intent-filter>
+                <action android:name="com.google.android.gms.smartdevice.directtransfer.SourceDirectTransferService.START" />
+            </intent-filter>
+        </service>
+
+        <activity
+            android:name="org.microg.gms.smartdevice.AccountTransferNoticeActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:theme="@style/Theme.Base.DayNight.Dialog.Alert" />
+
+        <activity
+            android:name="org.microg.gms.smartdevice.WearTransferProgressActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:theme="@style/Theme.Base.DayNight.Dialog.Alert" />
+
+        <activity
+            android:name="org.microg.gms.smartdevice.WearAssertionActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:theme="@style/Theme.AppCompat.DayNight.Dialog" />
+
         <service android:name="org.microg.gms.DummyService">
             <intent-filter>
                 <action android:name="com.google.android.contextmanager.service.ContextManagerService.START" />
@@ -1525,7 +1558,6 @@
                 <action android:name="com.google.android.gms.setup.auth.SecondDeviceAuth.START" />
                 <action android:name="com.google.android.gms.smartdevice.d2d.SourceDeviceService.START" />
                 <action android:name="com.google.android.gms.smartdevice.d2d.TargetDeviceService.START" />
-                <action android:name="com.google.android.gms.smartdevice.directtransfer.SourceDirectTransferService.START" />
                 <action android:name="com.google.android.gms.smartdevice.directtransfer.TargetDirectTransferService.START" />
                 <action android:name="com.google.android.gms.smartdevice.postsetup.PostSetupService.START" />
                 <action android:name="com.google.android.gms.smartdevice.setup.accounts.AccountsService.START" />

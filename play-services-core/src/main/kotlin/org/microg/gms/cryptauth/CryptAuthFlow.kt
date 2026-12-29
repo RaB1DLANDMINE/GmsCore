@@ -98,7 +98,52 @@ suspend fun Context.sendDeviceScreenlockState(accountName: String): Boolean {
     }
 }
 
-private suspend fun Context.registerForCryptAuth(checkinInfo: LastCheckinInfo, instanceId: String): Bundle = completeRegisterRequest(
+/**
+ * Enroll + persist the CryptAuth keys the Wear account transfer needs (device_key + authzen) for
+ * [account]. The transfer assertion is verified server-side against the enrolled device_key, and
+ * SignCrypt-encrypted to authzen, so both must exist and persist. Idempotent: reuses already-stored
+ * keys. Returns a short outcome; logs the full server responses.
+ */
+suspend fun Context.enrollAccountKeys(accountName: String): String {
+    val checkinInfo = LastCheckinInfo.read(this)
+    if (checkinInfo.androidId == 0L) return "FAIL: not checked in (no Android ID)"
+
+    val instanceId = generateAppId()
+    val instanceToken = registerForCryptAuth(checkinInfo, instanceId).getString(GcmConstants.EXTRA_REGISTRATION_ID)
+        ?: return "FAIL: no GCM instance token (is GCM enabled + checked in?)"
+
+    val authToken = authenticateForCryptAuth(accountName)
+        ?: return "FAIL: couldn't get CryptAuth auth token for $accountName"
+
+    val store = CryptAuthKeyStore(this)
+    val existing = store.get(accountName)
+
+    val sync = try {
+        cryptAuthSyncKeys(authToken, instanceId, instanceToken, checkinInfo.androidId, enrollSyncKeyRequests(existing))
+    } catch (e: Exception) {
+        return "FAIL: syncKeys threw ${e.message}"
+    } ?: return "FAIL: syncKeys returned null"
+
+    val session = sync.optString(CRYPTAUTH_FIELD_SESSION_ID).takeIf { it.isNotEmpty() }
+        ?: return "FAIL: syncKeys gave no session id"
+    val serverEphemeralDh = sync.optString("serverEphemeralDh")
+    if (serverEphemeralDh.isEmpty()) return "FAIL: syncKeys gave no serverEphemeralDh (needed for authzen)"
+
+    val responses = sync.optJSONArray("syncSingleKeyResponses")
+    Log.d(TAG, "bundles: PublicKey=${responses?.optJSONObject(0)} authzen=${responses?.optJSONObject(1)}")
+
+    val (enroll, keys) = try {
+        cryptAuthEnrollKeysFull(authToken, session, serverEphemeralDh, existing)
+    } catch (e: Exception) {
+        return "ENROLL REJECTED: enrollKeys threw ${e.message}"
+    }
+    if (enroll == null || !enroll.has("enrollSingleKeyResponses")) return "ENROLL UNCLEAR: $enroll"
+
+    store.put(accountName, keys)
+    return "ENROLLED+PERSISTED device_key + authzen for $accountName (${if (existing != null) "reused" else "fresh"})"
+}
+
+internal suspend fun Context.registerForCryptAuth(checkinInfo: LastCheckinInfo, instanceId: String): Bundle = completeRegisterRequest(
     context = this,
     database = GcmDatabase(this),
     request = RegisterRequest().build(this)
@@ -116,12 +161,12 @@ private suspend fun Context.registerForCryptAuth(checkinInfo: LastCheckinInfo, i
         .extraParam("appid", instanceId)
         .extraParam("scope", GCM_REGISTER_SCOPE)
         .extraParam("app_ver_name","%09d".format(BuildConfig.VERSION_CODE).let {
-            "${it.substring(0, 2)}.${it.substring(2, 4)}.${it.substring(4, 6)} (190800-{{cl}})"
+            "${it.substring(0, 2)}.${it.substring(2, 4)}.${it.substring(4, 6)} (${BuildConfig.VERSION_CODE})"
         })
         .info(GCM_REGISTER_INFO)
 )
 
-private suspend fun Context.authenticateForCryptAuth(accountName: String): String? {
+internal suspend fun Context.authenticateForCryptAuth(accountName: String): String? {
     val cryptAuthServiceOauth2 = AuthConstants.SCOPE_OAUTH2 + Scopes.CRYPTAUTH
     val authManager = AuthManager(this, accountName, Constants.GMS_PACKAGE_NAME, cryptAuthServiceOauth2)
     return withContext(Dispatchers.IO) { authManager.requestAuth(false).auth }

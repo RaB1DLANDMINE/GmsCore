@@ -5,6 +5,10 @@
 
 package org.microg.gms.pay
 
+import com.google.android.gms.pay.ProtoSafeParcelable
+import java.io.ByteArrayOutputStream
+import java.util.zip.GZIPOutputStream
+import org.microg.gms.tapandpay.backend.PassesRepository
 import android.content.Context
 import android.os.Parcel
 import android.util.Base64
@@ -38,6 +42,13 @@ import org.microg.gms.utils.toBase64
 import org.microg.gms.utils.warnOnTransactionIssues
 
 private const val TAG = "PayService"
+
+// The valuables callbacks carry gzipped protobuf bytes inside ProtoSafeParcelable.
+private fun valuablesReply(data: ByteArray): ProtoSafeParcelable {
+    val buffer = ByteArrayOutputStream()
+    GZIPOutputStream(buffer).use { it.write(data) }
+    return ProtoSafeParcelable(buffer.toByteArray())
+}
 
 class PayService : BaseService(TAG, GmsService.PAY) {
     override fun handleServiceRequest(callback: IGmsCallbacks, request: GetServiceRequest, service: GmsService) {
@@ -126,8 +137,9 @@ class PayServiceImpl(private val context: Context, private val packageName: Stri
             callbacks?.onProtoSafeParcelable(Status.INTERNAL_ERROR, null)
             return
         }
-        Log.d(TAG, "Not yet implemented: getValuables($request)")
-        callbacks?.onProtoSafeParcelable(Status.INTERNAL_ERROR, null)
+        val account = request?.account ?: return callbacks?.onProtoSafeParcelable(Status(CommonStatusCodes.DEVELOPER_ERROR, "Missing account"), null) ?: Unit
+        // local copy only, Wallet asks getValuablesFromServer when it wants fresh data
+        callbacks?.onProtoSafeParcelable(Status.SUCCESS, valuablesReply(PassesRepository.cached(context, account)))
     }
 
     override fun getValuablesFromServer(request: GetValuablesFromServerRequest?, callbacks: IPayServiceCallbacks?, metadata: ApiMetadata?) {
@@ -135,8 +147,17 @@ class PayServiceImpl(private val context: Context, private val packageName: Stri
             callbacks?.onProtoSafeParcelable(Status.INTERNAL_ERROR, null)
             return
         }
-        Log.d(TAG, "Not yet implemented: getValuablesFromServer($request)")
-        callbacks?.onProtoSafeParcelable(Status.INTERNAL_ERROR, null)
+        val account = request?.account ?: return callbacks?.onProtoSafeParcelable(Status(CommonStatusCodes.DEVELOPER_ERROR, "Missing account"), null) ?: Unit
+        val caller = packageName
+        // network; don't sit on the binder thread
+        Thread({
+            try {
+                callbacks?.onProtoSafeParcelable(Status.SUCCESS, valuablesReply(PassesRepository.sync(context, account, caller)))
+            } catch (e: Exception) {
+                Log.w(TAG, "pass sync failed", e)
+                callbacks?.onProtoSafeParcelable(Status(CommonStatusCodes.NETWORK_ERROR, e.message), null)
+            }
+        }, "WalletPassSync").start()
     }
 
     override fun getClosedLoopCards(request: GetClosedLoopCardsRequest?, callbacks: IPayServiceCallbacks?, metadata: ApiMetadata?) {

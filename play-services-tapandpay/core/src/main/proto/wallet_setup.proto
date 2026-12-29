@@ -13,6 +13,13 @@ message Payload {
     optional bytes body = 2;
 }
 
+// google.rpc.Status, as returned by Google's front end on some non-200 responses.
+message RpcStatus {
+    optional int32 code = 1;
+    optional string message = 2;
+    repeated Payload details = 3;
+}
+
 // iysp / iysr
 message RequestEnvelope {
     optional RequestContext context = 1;
@@ -23,16 +30,22 @@ message ResponseEnvelope {
     optional Payload payload = 2;
 }
 
-// iyso. Fields 7, 8 and 9 (capabilities/modules) are not needed by this client yet.
+// iyso. Field 7 (capability 2 only when GMS resolves PAY_OPTIONAL) and 8 are not sent by this client.
 message RequestContext {
     optional int64 android_id = 1;
     optional ClientInfo client = 2;
     optional ClientInfo calling_client = 3;
     optional int32 platform = 6;
+    repeated ModuleToken modules = 9;
     optional int64 proxy_android_id = 10;
     optional string session_id = 11;
     optional int32 request_source = 12;
     optional DeviceInfo device = 13;
+}
+// iysn: per-package phenotype server token (empty until phenotype has synced).
+message ModuleToken {
+    optional string package_name = 1;
+    optional string server_token = 2;
 }
 // iysl / iysk
 message ClientInfo {

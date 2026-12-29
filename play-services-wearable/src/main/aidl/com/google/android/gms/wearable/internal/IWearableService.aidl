@@ -28,10 +28,13 @@ interface IWearableService {
     void deleteDataItemsWithFilter(IWearableCallbacks callbacks, in Uri uri, int typeFilter) = 40;
 
     void sendMessage(IWearableCallbacks callbacks, String targetNodeId, String path, in byte[] data) = 11;
+    void sendRequest(IWearableCallbacks callbacks, String targetNodeId, String path, in byte[] data) = 57;
     void getFdForAsset(IWearableCallbacks callbacks, in Asset asset) = 12;
 
     void getLocalNode(IWearableCallbacks callbacks) = 13;
     void getConnectedNodes(IWearableCallbacks callbacks) = 14;
+    void getCompanionPackageForNode(IWearableCallbacks callbacks, String nodeId) = 62;
+    void getNodeId(IWearableCallbacks callbacks, String address) = 66;
 
     // Capabilties
     void getConnectedCapability(IWearableCallbacks callbacks, String capability, int nodeFilter) = 41;
@@ -62,6 +65,7 @@ interface IWearableService {
     void getChannelOutputStream(IWearableCallbacks callbacks, IChannelStreamCallbacks channelCallbacks, String s) = 34;
     void writeChannelInputToFd(IWearableCallbacks callbacks, String s, in ParcelFileDescriptor fd) = 37;
     void readChannelOutputFromFd(IWearableCallbacks callbacks, String s, in ParcelFileDescriptor fd, long l1, long l2) = 38;
+    void notifyChannelFlushed(IWearableCallbacks callbacks, String token) = 116;
 
     void syncWifiCredentials(IWearableCallbacks callbacks) = 36;
 

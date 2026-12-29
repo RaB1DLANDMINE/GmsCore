@@ -75,15 +75,9 @@ public class WearableService extends BaseService {
     @Override
     public void onCreate() {
         super.onCreate();
-        ConfigurationDatabaseHelper configurationDatabaseHelper = new ConfigurationDatabaseHelper(getApplicationContext());
-        NodeDatabaseHelper nodeDatabaseHelper = new NodeDatabaseHelper(getApplicationContext());
-        wearable = new WearableImpl(getApplicationContext(), nodeDatabaseHelper, configurationDatabaseHelper);
-    }
-
-    @Override
-    public void onDestroy() {
-        super.onDestroy();
-        wearable.stop();
+        // process-wide now, the local watch link needs it alive without any client bound
+        wearable = WearableImpl.getInstance(this);
+        wearable.ensureLocalLink();
     }
 
     @Override

@@ -1,0 +1,58 @@
+// SPDX-FileCopyrightText: 2026 microG Project Team
+// SPDX-License-Identifier: Apache-2.0
+syntax = "proto2";
+package org.microg.gms.tapandpay.backend.proto;
+import "payments_privacy.proto";
+
+// Recovered field numbers from GMS 26.44.32 ifpv/ifpt/ifpr/ifps/gnfj.
+// The contents remain secret and are never included in logs or a card-list API.
+message PaymentBundleEnvelope {
+    optional McbpBundleUpdate mcbp = 2 [(redacted) = true]; // ifpv oneof case 2
+}
+
+// ifpt: an initial bundle or a replenishment update. If replace_credentials is
+// false, GMS retains unconsumed credentials and appends these in gniy.b.
+message McbpBundleUpdate {
+    optional McbpStaticProfile static_profile = 1 [(redacted) = true];
+    repeated McbpSingleUseCredential credentials = 2 [(redacted) = true];
+    optional bool replace_credentials = 3;
+}
+
+// ifpr fields 1/2/3 are nested profile messages. Keep them opaque until the
+// APDU applet can interpret and validate the full Mastercard profile.
+message McbpStaticProfile {
+    optional bytes application_data = 1 [(redacted) = true];
+    optional McbpCardProfile card_profile = 2 [(redacted) = true];
+    optional bytes supplemental_profile = 3 [(redacted) = true];
+}
+
+// ifpp field 16 holds ifpo card records. Other profile fields are preserved as
+// unknown fields by Wire until their payment semantics can be validated.
+message McbpCardProfile {
+    repeated McbpCardRecord records = 16 [(redacted) = true];
+}
+
+message McbpCardRecord {
+    optional bytes field1 = 1 [(redacted) = true];
+    optional bytes field2 = 2 [(redacted) = true];
+    optional bytes record_data = 3 [(redacted) = true];
+}
+
+// ifps: names cross-checked against gmcc.a's JSON importer. Field 3 is the
+// two-byte ATC checked by gnix before consuming one credential after a tap.
+message McbpSingleUseCredential {
+    optional bytes sk_cl_umd = 1 [(redacted) = true];
+    optional bytes sk_cl_md = 2 [(redacted) = true];
+    optional bytes atc = 3 [(redacted) = true];
+    optional bytes idn = 4 [(redacted) = true];
+    optional bytes sk_rp_umd = 5 [(redacted) = true];
+    optional bytes sk_rp_md = 6 [(redacted) = true];
+}
+
+// gnfj: GMS's persisted MCBP state. next_index advances as credentials are used.
+message McbpStoredBundle {
+    optional McbpStaticProfile static_profile = 1 [(redacted) = true];
+    repeated McbpSingleUseCredential credentials = 2 [(redacted) = true];
+    optional int32 next_index = 3;
+    repeated bytes events = 4 [(redacted) = true];
+}

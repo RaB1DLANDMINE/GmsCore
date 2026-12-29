@@ -87,8 +87,18 @@ public class NodeDatabaseHelper extends SQLiteOpenHelper {
             params = new String[]{packageName, signatureDigest, host, path};
             selection = "packageName = ? AND signatureDigest = ? AND host = ? AND path LIKE ?";
         }
-        selection += " AND deleted=0 AND assetsPresent !=0";
-        return getReadableDatabase().rawQuery("SELECT host AS host,path AS path,data AS data,\'\' AS tags,assetname AS asset_key,assets_digest AS asset_id FROM dataItemsAndAssets WHERE " + selection, params);
+        selection += " AND deleted=0 AND (assetsPresent != 0 OR assets_digest IS NULL)";
+        // clients Uri.parse() this column, gms ships the full wear://host/path. bare path with a ':' in it
+        // parses as an opaque uri -> getPath() null -> ohealth transport crashloop
+        return getReadableDatabase().rawQuery("SELECT host AS host,'wear://' || host || path AS path,data AS data,\'\' AS tags,assetname AS asset_key,assets_digest AS asset_id FROM dataItemsAndAssets WHERE " + selection, params);
+    }
+
+    public synchronized Cursor getLocalCapabilityKeys(String packageName, String host) {
+        return getReadableDatabase().rawQuery("SELECT DISTINCT signatureDigest, path FROM appKeyDataItems WHERE packageName=? AND host=? AND path LIKE '/capabilities/%' AND deleted=0", new String[]{packageName, host});
+    }
+
+    public synchronized Cursor getCapabilityItems() {
+        return getReadableDatabase().rawQuery("SELECT host, path FROM appKeyDataItems WHERE path LIKE '/capabilities/%' AND deleted=0", null);
     }
 
     public synchronized Cursor getDataItemsByHostAndPath(String packageName, String signatureDigest, String host, String path) {
@@ -182,9 +192,7 @@ public class NodeDatabaseHelper extends SQLiteOpenHelper {
                 db.insertWithOnConflict("assetrefs", "assetname", assetValues, SQLiteDatabase.CONFLICT_IGNORE);
             }
             Cursor status = db.query("assetsReadyStatus", new String[]{"nowReady"}, "dataitems_id=?", new String[]{key}, null, null, null);
-            if (status.moveToNext()) {
-                record.assetsAreReady = status.getLong(0) != 0;
-            }
+            record.assetsAreReady = !status.moveToNext() || status.getLong(0) != 0;
             status.close();
         } else {
             record.assetsAreReady = false;
@@ -209,9 +217,33 @@ public class NodeDatabaseHelper extends SQLiteOpenHelper {
         return db.query("dataItemsAndAssets", GDIBHAP_FIELDS, selection, params, null, null, "packageName, signatureDigest, host, path");
     }
 
-    public Cursor getModifiedDataItems(final String nodeId, final long seqId, final boolean excludeDeleted) {
-        String selection = "sourceNode =? AND seqId >?" + (excludeDeleted ? " AND deleted =0" : "");
+    public Cursor getModifiedDataItems(String nodeId, long seqId, boolean includeCapabilityDeletes) {
+        String selection = "sourceNode =? AND seqId >? AND (deleted = 0"
+                + (includeCapabilityDeletes ? " OR (host = sourceNode AND path GLOB '/capabilities/*')" : "") + ")";
         return getReadableDatabase().query("dataItemsAndAssets", GDIBHAP_FIELDS, selection, new String[]{nodeId, Long.toString(seqId)}, null, null, "seqId", null);
+    }
+
+    synchronized void refreshLocalCapabilitySequences(String nodeId) {
+        SQLiteDatabase db = getWritableDatabase();
+        db.beginTransaction();
+        try {
+            List<String> ids = new ArrayList<>();
+            try (Cursor cursor = db.query("dataitems", new String[]{"_id"},
+                    "sourceNode = ? AND host = sourceNode AND v1SeqId >= 0 AND path GLOB '/capabilities/*'",
+                    new String[]{nodeId}, null, null, "seqId")) {
+                while (cursor.moveToNext()) ids.add(cursor.getString(0));
+            }
+            ContentValues values = new ContentValues();
+            for (String id : ids) {
+                long seqId = clockworkNodePreferences.getNextSeqId();
+                values.put("seqId", seqId);
+                values.put("v1SeqId", seqId);
+                db.update("dataitems", values, "_id = ?", new String[]{id});
+            }
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
+        }
     }
 
     public synchronized List<DataItemRecord> deleteDataItems(String packageName, String signatureDigest, String host, String path) {

@@ -385,13 +385,14 @@ suspend fun updateExpressClientKey(context: Context) = withContext(Dispatchers.I
     val oldGeneratedSec = oldClientKey.generated?.seconds ?: 0
     val newGeneratedSec = generated.seconds ?: 0
 
-    val useOld = oldClientKey.keySetHandle?.size != 0 && oldGeneratedSec >= newGeneratedSec - TEMPORARY_DEVICE_KEY_VALIDITY
+    val oldKeyValid = (oldClientKey.keySetHandle?.size ?: 0) > 0
+    val useOld = oldKeyValid && newGeneratedSec - oldGeneratedSec in 0L until TEMPORARY_DEVICE_KEY_VALIDITY
 
     val clientKey = if (useOld) {
         Log.d(TAG, "Using existing clientKey, not expired. oldGeneratedSec=$oldGeneratedSec newGeneratedSec=$newGeneratedSec")
         oldClientKey
     } else {
-        Log.d(TAG, "Generating new clientKey. oldKeyValid=${oldClientKey.keySetHandle?.size != 0} expired=${oldGeneratedSec < newGeneratedSec - TEMPORARY_DEVICE_KEY_VALIDITY}")
+        Log.d(TAG, "Generating new clientKey. oldKeyValid=$oldKeyValid")
         val keySetHandle = KeysetHandle.generateNew(AesGcmKeyManager.aes128GcmTemplate())
         val keyBytes = ByteArrayOutputStream().use { output ->
             CleartextKeysetHandle.write(keySetHandle, BinaryKeysetWriter.withOutputStream(output))
@@ -414,11 +415,18 @@ suspend fun updateExpressAuthTokenWrapper(context: Context, expressIntegritySess
 
     val createTimeSeconds = expressFilePB.tokenWrapper?.deviceIntegrityWrapper?.creationTime?.seconds ?: 0
     val lastManualSoftRefreshTime = expressFilePB.tokenWrapper?.lastManualSoftRefreshTime?.seconds ?: 0
-    if (createTimeSeconds < System.currentTimeMillis() - DEVICE_INTEGRITY_HARD_EXPIRATION) {
-        expressFilePB = expressFilePB.newBuilder().tokenWrapper(regenerateToken(context, authToken, expressIntegritySession.packageName, clientKey)).build()
-    } else if (lastManualSoftRefreshTime <= System.currentTimeMillis() - DEVICE_INTEGRITY_SOFT_EXPIRATION_CHECK_PERIOD && createTimeSeconds < System.currentTimeMillis() - DEVICE_INTEGRITY_SOFT_EXPIRATION) {
-        expressFilePB = expressFilePB.newBuilder().tokenWrapper(regenerateToken(context, authToken, expressIntegritySession.packageName, clientKey)).build()
-    }
+    val nowSeconds = System.currentTimeMillis() / 1000L
+    val age = nowSeconds - createTimeSeconds
+    val cached = expressFilePB.tokenWrapper
+    val key = clientKey.keySetHandle
+    if (key == null || key.size == 0) throw StandardIntegrityException("Missing Express client key")
+    val refreshDue = age >= DEVICE_INTEGRITY_SOFT_EXPIRATION &&
+        nowSeconds - lastManualSoftRefreshTime >= DEVICE_INTEGRITY_SOFT_EXPIRATION_CHECK_PERIOD
+    if (cached?.clientKey?.keySetHandle == key && (cached?.deviceIntegrityWrapper?.deviceIntegrityToken?.size ?: 0) > 0 &&
+        age in 0L until DEVICE_INTEGRITY_HARD_EXPIRATION && !refreshDue) return@withContext expressFilePB
+
+    val fresh = regenerateToken(context, authToken, expressIntegritySession.packageName, clientKey)
+    expressFilePB = getExpressFilePB(context).newBuilder().tokenWrapper(fresh).build()
 
     FileOutputStream(context.getProtoFile()).use { output -> ExpressFilePB.ADAPTER.encode(output, expressFilePB) }
 
@@ -428,7 +436,7 @@ suspend fun updateExpressAuthTokenWrapper(context: Context, expressIntegritySess
 private suspend fun regenerateToken(
     context: Context, authToken: String, packageName: String, clientKey: ClientKey
 ): AuthTokenWrapper {
-    Log.d(TAG, "regenerateToken authToken:$authToken, packageName:$packageName, clientKey:$clientKey")
+    var stage = "session request"
     try {
         val prefs = context.getSharedPreferences("droid_guard_token_session_id", Context.MODE_PRIVATE)
         val droidGuardTokenSession = try {
@@ -444,42 +452,47 @@ private suspend fun regenerateToken(
             }
             sessionId.also { prefs.edit { putString(packageName, it) } }
         } catch (e: Exception) {
-            Log.d(TAG, "regenerateToken: error ", e)
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            Log.w(TAG, "Express session request failed (${e.javaClass.simpleName}); checking cache")
             prefs.getString(packageName, null)
         }
 
-        Log.d(TAG, "regenerateToken: sessionId: $droidGuardTokenSession")
         if (droidGuardTokenSession.isNullOrEmpty()) {
             throw RuntimeException("regenerateToken droidGuardTokenSession is null")
         }
 
+        stage = "local DroidGuard"
         val data = mutableMapOf(KEY_DROID_GUARD_SESSION_TOKEN_V1 to droidGuardTokenSession)
         val droidGuardData = withContext(Dispatchers.IO) {
             val droidGuardResultsRequest = DroidGuardResultsRequest().apply {
                 bundle.putByteArray(PARAMS_PIA_EXPRESS_DEVICE_KEY, clientKey.keySetHandle?.toByteArray())
             }
-            Log.d(TAG, "Running DroidGuard (flow: $EXPRESS_INTEGRITY_FLOW_NAME, data: $data)")
+            Log.d(TAG, "Running DroidGuard (flow: $EXPRESS_INTEGRITY_FLOW_NAME)")
             DroidGuard.getClient(context).getResults(EXPRESS_INTEGRITY_FLOW_NAME, data, droidGuardResultsRequest).await().encode()
         }
 
+        if (droidGuardData.size == 0) throw StandardIntegrityException("Local DroidGuard result is empty")
+        stage = "device token request"
         val deviceIntegrityTokenResponse = requestDeviceIntegrityToken(context, authToken, droidGuardTokenSession, droidGuardData)
 
         val deviceIntegrityTokenType = deviceIntegrityTokenResponse.tokenWrapper?.tokenContent?.tokenType?.firstOrNull { it.type?.toInt() == 5 }
-            ?: throw RuntimeException("regenerateToken deviceIntegrityTokenType is null!")
+            ?: throw StandardIntegrityException("Device token response has no type 5 entry")
 
         val deviceIntegrityToken = deviceIntegrityTokenType.tokenSessionWrapper?.wrapper?.sessionContent?.tokenContent?.tokenWrapper?.token
+            ?: throw StandardIntegrityException("Device token missing from decoded type 5 entry")
+        if (deviceIntegrityToken.size == 0) throw StandardIntegrityException("Decoded device token is empty")
 
         return AuthTokenWrapper.Builder().apply {
             this.clientKey = clientKey
             this.deviceIntegrityWrapper = DeviceIntegrityWrapper.Builder().apply {
-                this.deviceIntegrityToken = deviceIntegrityToken ?: ByteString.EMPTY
+                this.deviceIntegrityToken = deviceIntegrityToken
                 this.creationTime = makeTimestamp(System.currentTimeMillis())
             }.build()
             this.lastManualSoftRefreshTime = makeTimestamp(System.currentTimeMillis())
         }.build()
     } catch (e: Exception) {
-        Log.d(TAG, "regenerateToken: error ", e)
-        return AuthTokenWrapper()
+        if (e is kotlinx.coroutines.CancellationException || e is StandardIntegrityException) throw e
+        throw StandardIntegrityException("Express $stage failed (${e.javaClass.simpleName})")
     }
 }
 
@@ -666,4 +679,3 @@ fun validateIntermediateIntegrityResponse(intermediateIntegrityResponse: Interme
     requireNotNull(intermediateIntegrity.intermediateToken) { "Null intermediateToken" }
     requireNotNull(intermediateIntegrity.serverGenerated) { "Null serverGenerated" }
 }
-

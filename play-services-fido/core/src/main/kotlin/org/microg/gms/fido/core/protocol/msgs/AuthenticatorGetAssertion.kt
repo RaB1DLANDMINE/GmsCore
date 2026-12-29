@@ -44,6 +44,14 @@ class AuthenticatorGetAssertionRequest(
             "options=$options,pinAuth=${pinAuth?.toBase64(Base64.NO_WRAP)},pinProtocol=$pinProtocol)"
 
     companion object {
+        fun decodeDirectTransfer(bytes: ByteArray, sessionId: Long?): AuthenticatorGetAssertionRequest {
+            val obj = CBORObject.DecodeFromBytes(bytes)
+            require(obj[0x06] == null && obj[0x07] == null) { "PIN protocol is not supported" }
+            val requestedSession = obj[0x04]?.get("sessionId")?.AsInt64Value()
+            require(requestedSession == null || requestedSession == sessionId) { "Wrong transfer session" }
+            return decodeFromCbor(obj)
+        }
+
         class Options(
             val userPresence: Boolean = true,
             val userVerification: Boolean = false

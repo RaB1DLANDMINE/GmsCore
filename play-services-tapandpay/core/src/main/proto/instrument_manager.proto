@@ -1,0 +1,156 @@
+// SPDX-FileCopyrightText: 2026 microG Project Team
+// SPDX-License-Identifier: Apache-2.0
+syntax = "proto2";
+package org.microg.gms.tapandpay.backend.proto;
+import "payments_client.proto";
+import "payments_privacy.proto";
+
+// GMS 26.44.32 ImRootChimeraActivity.af: EXTRA_INITIALIZE_TOKEN is ifon.
+// Unmodelled messages remain opaque, preserving their length-delimited wire data.
+message InstrumentActionToken {
+    optional bytes extras = 1 [(redacted) = true];
+    optional InstrumentActionResult result = 2;
+    optional int32 field3 = 3;
+    optional bytes field4 = 4;
+}
+// ifod. ImRootChimeraActivity requires response_context (field 6).
+message InstrumentActionResult {
+    optional InstrumentForm form = 4;
+    optional PaymentsFormError error = 5;
+    optional PaymentsResponseContext response_context = 6;
+    optional PaymentsSecureHeaders secure_headers = 9;
+    optional int32 instruction = 10;
+    optional string field11 = 11;
+}
+// ifof's form-content oneof; field-specific rendering/submission is not implemented yet.
+message InstrumentForm {
+    oneof content {
+        bytes form1 = 1;
+        bytes form2 = 2;
+        bytes form3 = 3;
+        bytes form21 = 21;
+        bytes form31 = 31;
+    }
+}
+
+// iewi: only the session bytes used by gwhj.bX are interpreted.
+message PaymentsResponseContext {
+    optional int64 field1 = 1;
+    optional bytes session_data = 2 [(redacted) = true];
+}
+// iewj. field1 is the alternating HTTP name/value list forwarded by gvub.s/gwcm.
+message PaymentsSecureHeaders {
+    repeated string values = 1;
+    repeated string field2 = 2;
+}
+
+// ifdu, rendered by gwjg/gwja. Hidden field enum ifdt: CVC1, month2, year3, name4.
+message CreditCardUpdateForm {
+    optional string card_label = 2;
+    optional int32 cvc_length = 3;
+    optional int32 minimum_month = 4;
+    optional int32 minimum_year = 5;
+    optional int32 maximum_month = 6;
+    optional int32 maximum_year = 7;
+    optional string field_id = 8;
+    repeated int32 hidden_fields = 10 [packed = false];
+    optional bytes field11 = 11;
+    optional string field12 = 12;
+    optional string field13 = 13;
+    optional bytes address_form = 14 [(redacted) = true];
+    optional CreditCardUpdateResult defaults = 15;
+    optional PaymentsLegalMessageSet legal_message_set = 16;
+    optional PaymentsFormIdentity identity = 17;
+}
+// ifex, rendered by gwjt. gwjg never selects a region on card-update pages, so stock always
+// shows default1 and copies its token into ifdv field6. The message is display-only (gwjt.kn is true).
+message PaymentsLegalMessageSet {
+    optional PaymentsLegalMessage default_message = 1;
+    repeated PaymentsRegionalLegalMessage regional = 2;
+    optional int64 id = 3;
+}
+// ifew: region code1 matched case-insensitively by gwjt.w.
+message PaymentsRegionalLegalMessage {
+    optional string region_code = 1;
+    optional PaymentsLegalMessage message = 2;
+}
+// ifev. Only message5 and token3 are consumed by gwjt/gwjg; the rest is kept for future steps.
+message PaymentsLegalMessage {
+    optional string field2 = 2;
+    optional string token = 3 [(redacted) = true];
+    repeated string field4 = 4;
+    optional PaymentsInfoMessage message = 5;
+    optional bool field6 = 6;
+    optional int64 field7 = 7;
+    optional PaymentsInfoMessage field8 = 8;
+    optional int32 field11 = 11;
+}
+// ifju subset, rendered by InfoMessageView.y: text1 is linkified HTML, detail2 secondary text.
+// template11 (ifkb) replaces text1 when present and is not modelled.
+message PaymentsInfoMessage {
+    optional string text = 1;
+    optional string detail = 2;
+    optional string expand_label = 3;
+    optional int64 id = 4;
+    optional bytes template = 11;
+}
+// iezk -> ifdv via gwjg.v: id1/token2 copied to result fields8/9.
+message PaymentsFormIdentity {
+    optional string id = 1 [(redacted) = true];
+    optional bytes token = 2 [(redacted) = true];
+}
+// ifdv. Field4 is absent in the stock schema.
+message CreditCardUpdateResult {
+    optional int32 expiration_month = 1 [(redacted) = true];
+    optional int32 expiration_year = 2 [(redacted) = true];
+    optional string cvc = 3 [(redacted) = true];
+    optional bytes address = 5 [(redacted) = true];
+    optional string legal_token = 6 [(redacted) = true];
+    optional string cardholder_name = 7 [(redacted) = true];
+    optional string form_id = 8 [(redacted) = true];
+    optional bytes form_token = 9 [(redacted) = true];
+}
+// ifog / ifoj, gvrl.o/n. Other form-result oneofs are intentionally not synthesized.
+message InstrumentFormResult {
+    optional CreditCardUpdateResult card_update = 3;
+    optional bytes action_data = 6 [(redacted) = true];
+}
+message InstrumentSubmitRequest {
+    optional PaymentsContext context = 1;
+    optional bytes extras = 2 [(redacted) = true];
+    optional InstrumentFormResult result = 4;
+}
+// ifok. form2 / keep-current-page6 are a oneof in stock; only one is used at a time.
+message InstrumentSubmitResponse {
+    optional string instrument_id_string = 1 [(redacted) = true];
+    optional InstrumentForm form = 2;
+    optional PaymentsFormError error = 3;
+    optional PaymentsResponseContext response_context = 4;
+    optional bool complete = 5;
+    optional bool keep_current_page = 6;
+    optional int64 instrument_id = 7 [(redacted) = true];
+    optional PaymentsSecureHeaders secure_headers = 8;
+    optional int32 instruction = 9;
+    optional bytes instrument_token = 10 [(redacted) = true];
+    optional PaymentsIntegratorResult integrator_result = 12;
+}
+// ievx, consumed by gvrj.B -> InstrumentManagerResult.d (callback-data token).
+message PaymentsIntegratorResult {
+    optional bytes callback_data = 2 [(redacted) = true];
+}
+// iewn/iewk/ievw. Keep backend messages in memory for display, never log raw responses.
+message PaymentsFormError {
+    optional string message = 1;
+    repeated PaymentsFieldError field_errors = 2;
+    optional string code = 3;
+    optional string field4 = 4;
+    optional int32 action = 5;
+}
+message PaymentsFieldError {
+    optional string message = 3;
+    optional PaymentsFieldReference reference = 5;
+}
+message PaymentsFieldReference {
+    optional string form_id = 1 [(redacted) = true];
+    optional int32 field_id = 2;
+}

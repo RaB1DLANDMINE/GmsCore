@@ -1,0 +1,73 @@
+# Builds the petal microG pair and drops it on Pixeldrain, UNSIGNED.
+# The petalOS platform key never comes near GitHub: ~/petalos-hosting/scripts/microg-sign.sh signs
+# and publishes on the PC. Start it by pushing a petal-r<petalRevision> tag.
+name: petal microG
+permissions: {}
+on:
+  push:
+    tags: ["petal-r*"]
+
+concurrency: petal-${{ github.ref_name }}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    env:
+      GRADLE_MICROG_VERSION_WITHOUT_GIT: 1
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Tag has to match petalRevision
+        run: |
+          revision="$(sed -n 's/^def petalRevision = \([0-9]*\)$/\1/p' build.gradle)"
+          [ "$GITHUB_REF_NAME" = "petal-r$revision" ] || { echo "::error::tag is $GITHUB_REF_NAME but petalRevision is $revision"; exit 1; }
+      - name: Free disk space
+        run: sudo rm -rf /opt/hostedtoolcache/CodeQL /opt/hostedtoolcache/go
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Build
+        run: ./gradlew --no-daemon :play-services-core:assembleVtmDefaultRelease :vending-app:assembleDefaultRelease
+      - name: Collect
+        run: |
+          mkdir out
+          cp play-services-core/build/outputs/apk/vtmDefault/release/com.google.android.gms-*.apk out/gms-unsigned.apk
+          cp vending-app/build/outputs/apk/default/release/com.android.vending-*.apk out/companion-unsigned.apk
+          cd out && sha256sum *.apk | tee SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: petal-microg-unsigned
+          path: out
+          if-no-files-found: error
+          retention-days: 14
+
+  # own job, so nothing gradle pulls in ever sees the Pixeldrain key
+  pixeldrain:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: pixeldrain
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: petal-microg-unsigned
+          path: out
+      - name: Upload
+        env:
+          PIXELDRAIN_API_KEY: ${{ secrets.PIXELDRAIN_API_KEY }}
+        run: |
+          [ -n "$PIXELDRAIN_API_KEY" ] || { echo "::error::PIXELDRAIN_API_KEY isn't set"; exit 1; }
+          cd out && sha256sum -c SHA256SUMS
+          api() { curl -sS --fail-with-body -K <(printf 'user = ":%s"\n' "$PIXELDRAIN_API_KEY") "$@"; }
+          base="https://pixeldrain.com/api/filesystem/me/microg-ci/$GITHUB_REF_NAME"
+          # sums go last: no sums, no finished upload
+          for f in gms-unsigned.apk companion-unsigned.apk SHA256SUMS; do
+            api -X PUT -T "$f" --retry 5 --retry-all-errors -o /dev/null "$base/$f?make_parents=true"
+            remote="$(api "$base/$f?stat" | jq -r '.path[-1].sha256_sum')"
+            [ "$remote" = "$(sha256sum "$f" | cut -d' ' -f1)" ] || { echo "::error::$f arrived damaged"; exit 1; }
+          done

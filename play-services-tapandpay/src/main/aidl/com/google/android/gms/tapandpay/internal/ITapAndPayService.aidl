@@ -1,5 +1,6 @@
 package com.google.android.gms.tapandpay.internal;
 
+import com.google.android.gms.tapandpay.internal.firstparty.EnablePayOnWearRequest;
 import com.google.android.gms.common.api.ApiMetadata;
 import com.google.android.gms.tapandpay.firstparty.IsDeviceRecentlyUnlockedRequest;
 import com.google.android.gms.tapandpay.firstparty.LogUserCurrentScreenRequest;
@@ -47,7 +48,7 @@ interface ITapAndPayService {
     void createWallet(ITapAndPayServiceCallbacks callbacks, in ApiMetadata apiMetadata) = 28;
     void getStableHardwareId(ITapAndPayServiceCallbacks callbacks, in ApiMetadata apiMetadata) = 29;
 //    void getEnvironment(ITapAndPayServiceCallbacks callbacks, in ApiMetadata apiMetadata) = 30;
-//    void enablePayOnWear(in EnablePayOnWearRequest request, ITapAndPayServiceCallbacks callbacks, in ApiMetadata apiMetadata) = 31;
+    void enablePayOnWear(in EnablePayOnWearRequest request, ITapAndPayServiceCallbacks callbacks, in ApiMetadata apiMetadata) = 31;
 //    void isPayPalAvailable(ITapAndPayServiceCallbacks callbacks, in ApiMetadata apiMetadata) = 32;
     void getSecurityParams(ITapAndPayServiceCallbacks callbacks, in ApiMetadata apiMetadata) = 34;
 
@@ -91,7 +92,7 @@ interface ITapAndPayService {
     void listTokensDefault(ITapAndPayServiceCallbacks callbacks, in ApiMetadata apiMetadata) = 73;
 //    void isTokenized(in IsTokenizedRequest request, ITapAndPayServiceCallbacks callbacks, in ApiMetadata apiMetadata) = 74;
 //    void checkContactlessEligibility(in CheckContactlessEligibilityRequest request, ITapAndPayServiceCallbacks callbacks, in ApiMetadata apiMetadata) = 75;
-//    void showWearCardManagementView(ITapAndPayServiceCallbacks callbacks, in ApiMetadata apiMetadata) = 76;
+    void showWearCardManagementView(ITapAndPayServiceCallbacks callbacks, in ApiMetadata apiMetadata) = 76;
     void tokenization(in byte[] data, ITapAndPayServiceCallbacks callbacks, in ApiMetadata apiMetadata) = 77;
 //    void viewToken(in ViewTokenRequest request, ITapAndPayServiceCallbacks callbacks, in ApiMetadata apiMetadata) = 78;
 //    void sendWearRequestToPairedDevice(in byte[] data, ITapAndPayServiceCallbacks callbacks, in ApiMetadata apiMetadata) = 79;

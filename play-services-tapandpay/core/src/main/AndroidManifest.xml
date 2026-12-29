@@ -5,11 +5,34 @@
   -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
+    <uses-permission android:name="android.permission.NFC"/>
+
     <application>
         <service android:name="org.microg.gms.tapandpay.TapAndPayService"
                  android:exported="true">
             <intent-filter>
                 <action android:name="com.google.android.gms.tapandpay.service.BIND"/>
+            </intent-filter>
+        </service>
+
+        <!-- Keep the HCE entry point disabled until a real credential engine can answer APDUs.
+             The only declared AID is synthetic and cannot match a payment network. -->
+        <service android:name="com.google.android.gms.tapandpay.hce.service.TpHceService"
+                 android:enabled="false"
+                 android:exported="true"
+                 android:permission="android.permission.BIND_NFC_SERVICE">
+            <intent-filter>
+                <action android:name="android.nfc.cardemulation.action.HOST_APDU_SERVICE"/>
+            </intent-filter>
+            <meta-data android:name="android.nfc.cardemulation.host_apdu_service"
+                       android:resource="@xml/petal_hce_probe"/>
+        </service>
+
+        <service android:name="org.microg.gms.tapandpay.wear.WearWalletProxyListenerService"
+                 android:exported="false">
+            <intent-filter>
+                <action android:name="com.google.android.gms.wearable.REQUEST_RECEIVED"/>
+                <data android:scheme="wear" android:host="*" android:path="/tapandpay/proxy/v2"/>
             </intent-filter>
         </service>
 
@@ -20,6 +43,15 @@
             <intent-filter>
                 <action android:name="com.google.android.gms.tapandpay.ACTION_TOKENIZE_PAN"/>
 
+                <category android:name="android.intent.category.DEFAULT"/>
+            </intent-filter>
+        </activity>
+        <activity
+            android:name="org.microg.gms.tapandpay.tokenization.WearCardActivationActivity"
+            android:exported="false"
+            android:process=":ui">
+            <intent-filter>
+                <action android:name="org.microg.gms.tapandpay.ACTIVATE_WEAR_CARD"/>
                 <category android:name="android.intent.category.DEFAULT"/>
             </intent-filter>
         </activity>

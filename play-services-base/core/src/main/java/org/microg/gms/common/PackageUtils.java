@@ -150,6 +150,11 @@ public class PackageUtils {
     @Nullable
     public static byte[] firstSignatureDigestBytes(@NonNull PackageManager packageManager, @Nullable String packageName, boolean useSigningInfo) {
         if (packageName == null) return null;
+        if (PetalWearAlias.looksLikeAlias(packageName)) {
+            // repacked watch twin: it's the original developer's app, answer with their signer
+            java.util.List<byte[]> originals = PetalWearAlias.originalSigners(packageManager, packageName);
+            if (!originals.isEmpty()) return sha1bytes(originals.get(0));
+        }
         final PackageInfo info;
         try {
             info = packageManager.getPackageInfo(packageName, PackageManager.GET_SIGNATURES | (useSigningInfo && SDK_INT >= 28 ? PackageManager.GET_SIGNING_CERTIFICATES : 0));

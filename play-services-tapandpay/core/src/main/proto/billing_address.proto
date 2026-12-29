@@ -1,0 +1,68 @@
+// SPDX-FileCopyrightText: 2026 microG Project Team
+// SPDX-License-Identifier: Apache-2.0
+syntax = "proto2";
+package org.microg.gms.tapandpay.backend.proto;
+import "payments_privacy.proto";
+
+// iexm. Country formatting/required fields are supplied as libaddressinput JSON.
+message BillingAddressForm {
+    repeated string allowed_countries = 4;
+    optional bool show_phone = 5;
+    optional string id = 6 [(redacted) = true];
+    optional BillingAddressResult defaults = 7;
+    optional string recipient_hint = 10;
+    optional string optional_address_label = 11;
+    repeated int32 readonly_fields = 12 [packed = false];
+    optional string title = 13;
+    repeated int32 hidden_fields = 14 [packed = false];
+    optional string country_metadata_json = 15;
+    optional int32 mode = 20;
+    repeated BillingAddressOption options = 21;
+    optional string phone_hint = 22;
+    optional int64 numeric_id = 25;
+    optional bytes token = 26 [(redacted) = true];
+    optional BillingAddressIdentity identity = 29;
+    optional int32 selected_option = 32;
+    repeated bytes additional_fields = 55 [(redacted) = true];
+}
+// iexu: chosen defaults follow iayc.b (selected-option index, else defaults).
+message BillingAddressOption {
+    optional BillingAddressResult result = 4;
+}
+// iezk subset; numeric ID (field7) is copied into iexn field8.
+message BillingAddressIdentity {
+    optional string id = 1 [(redacted) = true];
+    optional bytes token = 2 [(redacted) = true];
+    optional int64 numeric_id = 7;
+}
+// iexn: constructed by icnp.o; embedded in ifdv field5.
+message BillingAddressResult {
+    optional BillingPostalAddress address = 1;
+    optional string phone = 2 [(redacted) = true];
+    optional bool omitted = 3;
+    optional string form_id = 5 [(redacted) = true];
+    optional bytes field6 = 6 [(redacted) = true];
+    optional bytes form_token = 7 [(redacted) = true];
+    optional int64 numeric_id = 8;
+    repeated bytes additional_results = 10 [(redacted) = true];
+}
+// jbll. Field meanings checked against icoe.g / iawd.a.
+message BillingPostalAddress {
+    optional string country_code = 1;
+    optional string country_name = 2;
+    optional string admin_area = 3 [(redacted) = true];
+    optional string sub_admin_area = 4 [(redacted) = true];
+    optional string locality = 5 [(redacted) = true];
+    optional string phone_field6 = 6 [(redacted) = true];
+    optional string field11 = 11 [(redacted) = true];
+    optional string postal_code = 12 [(redacted) = true];
+    repeated string address_lines = 14 [(redacted) = true];
+    optional string field15 = 15 [(redacted) = true];
+    optional string field16 = 16 [(redacted) = true];
+    optional string dependent_locality = 17 [(redacted) = true];
+    optional string language_code = 26;
+    optional string organization = 27 [(redacted) = true];
+    optional string recipient = 28 [(redacted) = true];
+    optional string sorting_code = 29 [(redacted) = true];
+    optional string field30 = 30 [(redacted) = true];
+}

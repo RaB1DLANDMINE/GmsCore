@@ -25,6 +25,9 @@ import com.google.android.gms.wearable.internal.PutDataResponse;
 import com.google.android.gms.wearable.internal.RemoveLocalCapabilityResponse;
 import com.google.android.gms.wearable.internal.SendMessageResponse;
 import com.google.android.gms.wearable.internal.StorageInfoResponse;
+import com.google.android.gms.wearable.internal.RpcResponse;
+import com.google.android.gms.wearable.internal.GetCompanionPackageForNodeResponse;
+import com.google.android.gms.wearable.internal.GetNodeIdResponse;
 
 interface IWearableCallbacks {
     // Config
@@ -45,10 +48,14 @@ interface IWearableCallbacks {
     void onGetFdForAssetResponse(in GetFdForAssetResponse response) = 7;
     void onGetLocalNodeResponse(in GetLocalNodeResponse response) = 8;
     void onGetConnectedNodesResponse(in GetConnectedNodesResponse response) = 9;
+    void onRpcResponse(in RpcResponse response) = 33;
+    void onGetCompanionPackageForNodeResponse(in GetCompanionPackageForNodeResponse response) = 36;
+    void onGetNodeIdResponse(in GetNodeIdResponse response) = 38;
 
     // Channels
     void onOpenChannelResponse(in OpenChannelResponse response) = 13;
     void onCloseChannelResponse(in CloseChannelResponse response) = 14;
+    void onCloseChannelWithErrorResponse(in CloseChannelResponse response) = 15;
     void onGetChannelInputStreamResponse(in GetChannelInputStreamResponse response) = 16;
     void onGetChannelOutputStreamResponse(in GetChannelOutputStreamResponse response) = 17;
     void onChannelReceiveFileResponse(in ChannelReceiveFileResponse response) = 18;

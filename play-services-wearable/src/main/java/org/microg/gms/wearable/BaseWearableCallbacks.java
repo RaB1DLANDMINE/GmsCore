@@ -16,6 +16,9 @@
 
 package org.microg.gms.wearable;
 
+import com.google.android.gms.wearable.internal.RpcResponse;
+import com.google.android.gms.wearable.internal.GetCompanionPackageForNodeResponse;
+import com.google.android.gms.wearable.internal.GetNodeIdResponse;
 import android.os.RemoteException;
 import android.util.Log;
 
@@ -197,5 +200,25 @@ public class BaseWearableCallbacks extends IWearableCallbacks.Stub {
     public void onGetCloudSyncOptInStatusResponse(GetCloudSyncOptInStatusResponse response) throws RemoteException {
         Log.d(TAG, "unimplemented Method: onGetCloudSyncOptInStatusResponse");
 
+    }
+
+    @Override
+    public void onRpcResponse(RpcResponse response) throws RemoteException {
+        Log.d(TAG, "unimplemented Method: onRpcResponse");
+    }
+
+    @Override
+    public void onGetCompanionPackageForNodeResponse(GetCompanionPackageForNodeResponse response) throws RemoteException {
+        Log.d(TAG, "unimplemented Method: onGetCompanionPackageForNodeResponse");
+    }
+
+    @Override
+    public void onGetNodeIdResponse(GetNodeIdResponse response) throws RemoteException {
+        Log.d(TAG, "unimplemented Method: onGetNodeIdResponse");
+    }
+
+    @Override
+    public void onCloseChannelWithErrorResponse(CloseChannelResponse response) throws RemoteException {
+        Log.d(TAG, "unimplemented Method: onCloseChannelWithErrorResponse");
     }
 }

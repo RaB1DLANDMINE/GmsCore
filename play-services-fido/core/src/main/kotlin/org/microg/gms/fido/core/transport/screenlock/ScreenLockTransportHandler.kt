@@ -16,10 +16,14 @@ import androidx.fragment.app.FragmentActivity
 import com.google.android.gms.fido.fido2.api.common.*
 import com.google.android.gms.safetynet.SafetyNet
 import com.google.android.gms.tasks.await
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.suspendCancellableCoroutine
 import org.microg.gms.common.Constants
 import org.microg.gms.fido.core.*
 import org.microg.gms.fido.core.protocol.*
+import org.microg.gms.fido.core.protocol.msgs.AuthenticatorGetAssertionRequest
+import org.microg.gms.fido.core.protocol.msgs.AuthenticatorGetAssertionResponse
 import org.microg.gms.fido.core.transport.AuthenticatorResponseWithUser
 import org.microg.gms.fido.core.transport.Transport
 import org.microg.gms.fido.core.transport.TransportHandler
@@ -259,6 +263,46 @@ class ScreenLockTransportHandler(private val activity: FragmentActivity, callbac
                 actualUser?.id
             ),
             actualUser
+        )
+    }
+
+    /** Signs only with an already registered key for the selected Wear account. */
+    suspend fun signWearAccount(
+        request: AuthenticatorGetAssertionRequest,
+        account: String,
+    ): AuthenticatorGetAssertionResponse? {
+        require(request.rpId == "google.com" && request.clientDataHash.size == 32)
+        if (!isSupported) return null
+        // Google drives the selection via the request allowList (the credential ids it registered for
+        // the account). Match on that; if the request is discoverable (empty allowList) take any of our
+        // google.com screen-lock credentials. The registered user handle is opaque (GAIA, not the email).
+        val candidate = database.getAllKnownRegistrations().asSequence()
+            .filter { it.rpId == request.rpId && it.transport == Transport.SCREEN_LOCK }
+            .mapNotNull { registration ->
+                runCatching {
+                    val id = Base64.decode(registration.credentialId, Base64.URL_SAFE or Base64.NO_WRAP)
+                    if (request.allowList.isNotEmpty() && request.allowList.none { it.id.contentEquals(id) }) {
+                        return@mapNotNull null
+                    }
+                    val (type, keyId) = CredentialId.decodeTypeAndData(id)
+                    if (type != 1.toByte() || !store.containsKey(request.rpId, keyId)) return@mapNotNull null
+                    val user = registration.userJson?.let { json ->
+                        runCatching { PublicKeyCredentialUserEntity.parseJson(json) }.getOrNull()
+                    }
+                    Triple(id, keyId, user)
+                }.getOrNull()
+            }.firstOrNull() ?: return null
+        val (id, keyId, user) = candidate
+        val signature = store.getSignature(request.rpId, keyId) ?: return null
+        showBiometricPrompt(activity.getString(R.string.fido_wear_account_copy, account), signature)
+        currentCoroutineContext().ensureActive()
+        val authData = getAuthenticatorData(request.rpId, null).encode()
+        signature.update(authData)
+        signature.update(request.clientDataHash)
+        return AuthenticatorGetAssertionResponse(
+            PublicKeyCredentialDescriptor("public-key", id, null), authData, signature.sign(),
+            // Only return the registered handle; display attributes are not needed by the watch.
+            PublicKeyCredentialUserEntity(user?.id ?: ByteArray(0), "", null, ""), 1,
         )
     }
 

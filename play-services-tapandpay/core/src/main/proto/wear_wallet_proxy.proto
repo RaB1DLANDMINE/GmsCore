@@ -1,0 +1,147 @@
+// SPDX-FileCopyrightText: 2026 microG Project Team
+// SPDX-License-Identifier: Apache-2.0
+syntax = "proto2";
+package org.microg.gms.tapandpay.wear.proto;
+import "tokenize.proto";
+import "wallet_setup.proto";
+
+// Minimal read-only subset of the Wear Pay proxy in GMS 26.44.32.
+// hqxl field 1 / hqwa field 1; hqzq fields 2, 3, 5 / hqyd fields 1 and 6.
+message WatchWalletRequest {
+  optional WatchWalletStateQuery state = 1;
+  optional WatchWalletOperationRequest operation = 10;
+}
+
+message WatchWalletStateQuery {
+  optional string account_name = 1;
+}
+
+message WatchWalletResponse {
+  optional string active_account = 2;
+  optional int64 watch_android_id = 3;
+  optional WatchWalletState state = 5;
+  optional bytes error = 6;
+  optional WatchWalletOperationReply operation = 13;
+  optional WatchActivationOpenRequest activation = 20;
+}
+
+message WatchWalletState {
+  repeated bytes cards = 1;
+  optional string active_account = 6;
+}
+
+// hqxl / hqsn / hqrp: execute CheckEligibility on the watch. The watch fills
+// device parameters and performs the backend request with its own Wallet state.
+message WatchWalletOperationRequest {
+  optional string account_name = 1;
+  optional string session_id = 2;
+  optional WatchWalletCheckEligibilityArgs check_eligibility = 5;
+  optional WatchWalletTokenizeArgs tokenize_card = 8;
+  optional WatchListActivationMethodsArgs list_activation_methods = 11;
+  optional WatchSelectActivationArgs select_activation_method = 12;
+  optional WatchSubmitActivationCodeArgs submit_activation_code = 13;
+  optional bool get_google_terms = 14;
+}
+
+message WatchWalletCheckEligibilityArgs {
+  optional org.microg.gms.tapandpay.backend.proto.CheckEligibilityRequest request = 1;
+  optional org.microg.gms.tapandpay.backend.proto.TermsResponse accepted_google_terms = 2;
+}
+
+// hqzq / hqtg / hqsp. The response carries a watch-issued eligibility receipt.
+message WatchWalletOperationReply {
+  optional WatchWalletCheckEligibilityReply check_eligibility = 3;
+  optional WatchWalletTokenizeReply tokenize_card = 5;
+  optional WatchListActivationMethodsReply list_activation_methods = 8;
+  optional WatchSelectedActivationReply selected_activation_method = 9;
+  optional WatchSubmitActivationCodeReply submitted_activation_code = 10;
+  optional org.microg.gms.tapandpay.backend.proto.TermsResponse google_terms = 11;
+  optional bytes error = 1;
+}
+
+message WatchWalletCheckEligibilityReply {
+  optional org.microg.gms.tapandpay.backend.proto.CheckEligibilityResponse response = 1;
+}
+
+// hqsf / hqtc: stock watch fills its own attestation and payment parameters,
+// calls TokenizeCard, and installs the returned bundle locally before replying.
+message WatchWalletTokenizeArgs {
+  optional org.microg.gms.tapandpay.backend.proto.TokenizeCardRequest request = 1;
+  optional string bundle_type = 2;
+  optional string display_name = 3; // local card label for the virtual watch card list
+}
+
+message WatchWalletTokenizeReply {
+  optional org.microg.gms.tapandpay.backend.proto.TokenizeCardResponse response = 1;
+  optional bytes card_info = 2;
+}
+
+// hqzg / hqzv / hqeh: watch asks the phone to continue verification of a token.
+message WatchActivationOpenRequest {
+  optional string account_id = 1;
+  optional string account_name = 2;
+  optional WatchActivationCard card = 3;
+}
+
+message WatchActivationCard {
+  optional WatchTokenReference token = 1;
+}
+
+message WatchTokenReference {
+  optional string token_id = 1;
+  optional bytes token_handle = 2;
+}
+
+// hqrv / hqsw / iyge / iyec: ask stock GMS on the watch which activation
+// methods the issuer offers. The raw method bytes are retained for selection.
+message WatchListActivationMethodsArgs {
+  optional bytes activation_receipt = 1;
+  optional string token_id = 2;
+  optional int32 tokenization_method = 3;
+}
+
+message WatchListActivationMethodsReply {
+  optional WatchActivationMethods methods = 1;
+}
+
+message WatchActivationMethods {
+  repeated WatchActivationMethod methods = 1;
+}
+
+message WatchActivationMethod {
+  optional bytes method_id = 1;
+  optional int32 type = 2;
+  optional string label = 3;
+  optional string detail = 4;
+  optional bool field6 = 6;
+}
+
+// hqsa / hqsy: selecting a method may send the issuer's code.
+message WatchSelectActivationArgs {
+  optional bytes activation_receipt = 1;
+  optional WatchActivationMethod method = 2;
+  optional string token_id = 3;
+  optional int32 tokenization_method = 4;
+}
+
+message WatchSelectedActivationReply {
+  optional int32 type = 1;
+}
+
+// hqse / iyhd / iyhe: submit the user-entered issuer code to the watch.
+message WatchSubmitActivationCodeArgs {
+  optional WatchActivationCodeRequest request = 1;
+  optional bytes method_id = 2;
+}
+
+message WatchActivationCodeRequest {
+  optional org.microg.gms.tapandpay.backend.proto.CardReference card = 1;
+  optional string code = 2;
+  optional string session_id = 3;
+  optional bytes activation_receipt = 4;
+  optional int32 tokenization_method = 6;
+}
+
+message WatchSubmitActivationCodeReply {
+  optional bool accepted = 1;
+}

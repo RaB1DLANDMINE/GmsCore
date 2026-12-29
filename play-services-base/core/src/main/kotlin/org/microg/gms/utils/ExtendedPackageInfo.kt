@@ -5,6 +5,7 @@
 
 package org.microg.gms.utils
 
+import org.microg.gms.common.PetalWearAlias
 import android.content.Context
 import android.content.pm.PackageManager
 import androidx.core.content.pm.PackageInfoCompat
@@ -36,10 +37,23 @@ class ExtendedPackageInfo(private val packageManager: PackageManager, val packag
 
     val targetSdkVersion by lazy { basicApplicationInfo?.targetSdkVersion ?: -1 }
 
+    // petal 2-in-1: a trusted <pkg>.petalwear twin also carries <pkg> + its original signer, so google
+    // first-party checks treat the watch copy like the app it is
+    private val aliasHashes by lazy {
+        val canonical = PetalWearAlias.canonical(packageManager, packageName)
+        if (canonical == packageName) emptyList() else PetalWearAlias.originalSigners(packageManager, packageName).flatMap {
+            listOf(
+                PackageAndCertHash(canonical, "SHA1", it.digest("SHA1").toHexString()),
+                PackageAndCertHash(canonical, "SHA-256", it.digest("SHA-256").toHexString()),
+            )
+        }
+    }
+
     private val packageAndCertHashes by lazy {
         listOf(
             certificatesHashSha1Strings.map { PackageAndCertHash(packageName, "SHA1", it) },
             certificatesHashSha256Strings.map { PackageAndCertHash(packageName, "SHA-256", it) },
+            aliasHashes,
         ).flatten()
     }
     val isGooglePackage by lazy { packageAndCertHashes.any { isGooglePackage(it) } }

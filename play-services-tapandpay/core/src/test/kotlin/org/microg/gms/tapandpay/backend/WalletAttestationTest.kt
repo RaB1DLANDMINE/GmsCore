@@ -35,4 +35,10 @@ class WalletAttestationTest {
         assertEquals(2, decoded.type)  // iyct.DROIDGUARD
         assertEquals(1, decoded.status) // iycu.STATUS_SUCCESS
     }
+
+    @Test fun localFallbackIsNotAcceptedAsAttestation() {
+        assertTrue(WalletAttestation.isLocalDroidGuardError("ERROR : init failed".toByteArray()))
+        assertFalse(WalletAttestation.isLocalDroidGuardError("ERROR :".toByteArray()))
+        assertFalse(WalletAttestation.isLocalDroidGuardError(byteArrayOf(0x01, 0x02, 0x03)))
+    }
 }

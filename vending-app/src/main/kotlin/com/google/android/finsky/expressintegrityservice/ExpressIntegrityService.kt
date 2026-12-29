@@ -142,7 +142,6 @@ private class ExpressIntegrityServiceImpl(private val context: Context, override
                 if (TextUtils.isEmpty(authToken)) {
                     Log.w(TAG, "warmUpIntegrityToken: Got null auth token for type: $AUTH_TOKEN_SCOPE")
                 }
-                Log.d(TAG, "warmUpIntegrityToken authToken: $authToken")
 
                 val expressFilePB = updateExpressAuthTokenWrapper(context, expressIntegritySession, authToken, clientKey)
 
@@ -159,12 +158,12 @@ private class ExpressIntegrityServiceImpl(private val context: Context, override
                 )
 
                 val deviceIntegrity = deviceIntegrityAndExpiredKey.deviceIntegrity
-                if (deviceIntegrity.deviceIntegrityToken?.size == 0 || deviceIntegrity.clientKey?.keySetHandle?.size == 0) {
-                    throw StandardIntegrityException("DroidGuard token is empty.")
-                }
+                if ((deviceIntegrity.deviceIntegrityToken?.size ?: 0) == 0) throw StandardIntegrityException("Missing device integrity token")
+                val keyHandle = deviceIntegrity.clientKey?.keySetHandle
+                if (keyHandle == null || keyHandle.size == 0) throw StandardIntegrityException("Missing device key handle")
 
                 val deviceKeyMd5 = Base64.encodeToString(
-                    deviceIntegrity.clientKey?.keySetHandle?.md5()?.toByteArray(), Base64.NO_PADDING or Base64.NO_WRAP or Base64.URL_SAFE
+                    keyHandle.md5().toByteArray(), Base64.NO_PADDING or Base64.NO_WRAP or Base64.URL_SAFE
                 )
                 if (deviceKeyMd5.isNullOrEmpty()) {
                     throw StandardIntegrityException("Null deviceKeyMd5.")

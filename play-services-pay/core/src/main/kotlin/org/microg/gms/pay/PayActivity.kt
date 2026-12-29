@@ -10,8 +10,9 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.os.Bundle
 import android.util.Log
-import android.view.Gravity
-import android.widget.TextView
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import org.microg.gms.tapandpay.tokenization.WalletAppearance
 
 private const val TAG = "GmsPay"
 
@@ -22,6 +23,7 @@ private const val TAG = "GmsPay"
 object PayActions {
     /** "Add a payment method / card" entry point from the Wallet home screen. */
     const val ADD_PAYMENT_METHOD = "com.google.android.gms.pay.homescreen.additem.ADD_PAYMENT_METHOD"
+    const val VIEW_VALUABLE_GROUP = "com.google.android.gms.pay.pass.valuable.view.detail.VIEW_VALUABLE_GROUP"
 }
 
 /**
@@ -47,8 +49,33 @@ class PayActivity : Activity() {
         Log.d(TAG, "PayActivity dispatch: action=$action")
         when (action) {
             PayActions.ADD_PAYMENT_METHOD -> dispatch(TapAndPayActions.TOKENIZE_PAN)
+            PayActions.VIEW_VALUABLE_GROUP -> openPassDetails()
             else -> showUnsupported(action)
         }
+    }
+
+    private fun openPassDetails() {
+        val caller = callingPackage ?: if (android.os.Build.VERSION.SDK_INT >= 34) launchedFromPackage else null
+        if (caller != "com.google.android.apps.walletnfcrel" ||
+            !org.microg.gms.utils.ExtendedPackageInfo(this, caller).hasGooglePackagePermission(
+                org.microg.gms.common.GooglePackagePermission.WALLET
+            )
+        ) {
+            showUnsupported(intent.action)
+            return
+        }
+        val target = Intent(this, PassDetailsActivity::class.java)
+        try {
+            for (key in listOf("VALUABLE_ID", "GROUP_ID")) {
+                intent.getStringExtra(key)?.takeIf { it.isNotBlank() && it.length <= 1024 }
+                    ?.let { target.putExtra(key, it) }
+            }
+        } catch (_: android.os.BadParcelableException) {
+            showUnsupported(intent.action)
+            return
+        }
+        startActivity(target)
+        finish()
     }
 
     /**
@@ -71,9 +98,22 @@ class PayActivity : Activity() {
     }
 
     private fun showUnsupported(action: String?) {
-        setContentView(TextView(this).apply {
-            text = "Not yet supported:\n$action"
-            gravity = Gravity.CENTER
+        Log.i(TAG, "Wallet action unavailable: $action")
+        val appearance = WalletAppearance(this)
+        val page = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(appearance.dp(24), appearance.dp(28), appearance.dp(24), appearance.dp(24))
+        }
+        page.addView(appearance.text("WALLET", 13f, muted = true, bold = true))
+        page.addView(appearance.space(12))
+        page.addView(appearance.text("This item isn't available yet", 30f, bold = true))
+        page.addView(appearance.space(10))
+        page.addView(appearance.text("You can return to Wallet and choose another item.", 16f, muted = true))
+        page.addView(appearance.space(24))
+        page.addView(appearance.button("Back to Wallet", primary = true).apply { setOnClickListener { finish() } })
+        setContentView(ScrollView(this).apply {
+            setBackgroundColor(appearance.canvas)
+            addView(page)
         })
     }
 }

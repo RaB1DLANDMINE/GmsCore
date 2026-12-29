@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wear_account_transfer_title">Add a Google Account to your watch</string>
+    <string name="wear_account_transfer_unavailable">Your watch requested a Google Account. This version of Petal microG can’t copy an account to the watch yet.</string>
+    <string name="wear_account_transfer_confirm">Confirm account for watch</string>
+    <string name="wear_account_transfer_lock_required">Set a phone screen lock before confirming account transfer.</string>
+    <string name="wear_account_transfer_fido_unavailable">microG couldn’t find a registered phone credential for this watch sign-in. Your phone stays signed in. No account was copied.</string>
+</resources>

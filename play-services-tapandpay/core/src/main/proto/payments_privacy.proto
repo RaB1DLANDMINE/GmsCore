@@ -1,0 +1,10 @@
+// SPDX-FileCopyrightText: 2026 microG Project Team
+// SPDX-License-Identifier: Apache-2.0
+syntax = "proto2";
+package org.microg.gms.tapandpay.backend.proto;
+import "google/protobuf/descriptor.proto";
+
+// Wire recognizes FieldOptions ending in .redacted for debug-string/adapter redaction.
+extend google.protobuf.FieldOptions {
+    optional bool redacted = 50001;
+}

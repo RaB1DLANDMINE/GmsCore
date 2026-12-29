@@ -163,11 +163,19 @@ object CapabilityStore {
         }.toMap()
     }
 
+    // Play services reads this key too and dies on anything that isn't cap=time,cap=time
     private fun encodeSyncMap(m: Map<String, Long>): String =
-        m.flatMap { listOf(it.key, it.value.toString()) }.joinToString(",")
+        m.entries.joinToString(",") { (cap, time) -> "$cap=$time" }
 
     private fun decodeSyncMap(raw: String?): Map<String, Long> {
         if (raw.isNullOrEmpty()) return emptyMap()
+        if ('=' in raw) {
+            return raw.split(',').mapNotNull {
+                val parts = it.split('=', limit = 2)
+                if (parts.size != 2) null else parts[0] to (parts[1].toLongOrNull() ?: 0L)
+            }.toMap()
+        }
+        // what we used to write: cap,time,cap,time
         val parts = raw.split(',')
         if (parts.size % 2 != 0) return emptyMap()
         return (parts.indices step 2).associate { parts[it] to (parts[it + 1].toLongOrNull() ?: 0L) }

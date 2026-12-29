@@ -92,6 +92,11 @@ public class AuthManager {
         this.packageSignature = packageSignature;
     }
 
+    // a trusted petal watch twin asks google for tokens as the app it really is
+    private String requestPackageName() {
+        return org.microg.gms.common.PetalWearAlias.canonical(context.getPackageManager(), packageName);
+    }
+
     public String getPackageSignature() {
         if (packageSignature == null)
             packageSignature = PackageUtils.firstSignatureDigest(context, packageName);
@@ -107,7 +112,7 @@ public class AuthManager {
         if (includeEmail != null) builder.appendQueryParameter("include_email", includeEmail);
         if (includeProfile != null) builder.appendQueryParameter("include_profile", includeEmail);
         String query = builder.build().getEncodedQuery();
-        return packageName + ":" + getPackageSignature() + ":" + service + (query != null ? ("?" + query) : "");
+        return requestPackageName() + ":" + getPackageSignature() + ":" + service + (query != null ? ("?" + query) : "");
     }
 
     public String buildTokenKey() {
@@ -335,7 +340,7 @@ public class AuthManager {
         }
         AuthRequest request = new AuthRequest().fromContext(context)
                 .source("android")
-                .app(packageName, getPackageSignature())
+                .app(requestPackageName(), getPackageSignature())
                 .email(accountName)
                 .token(getAccountManager().getPassword(getAccount()))
                 .service(service)

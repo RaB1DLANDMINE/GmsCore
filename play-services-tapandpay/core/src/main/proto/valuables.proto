@@ -1,0 +1,54 @@
+// SPDX-FileCopyrightText: 2026 petalOS
+// SPDX-License-Identifier: Apache-2.0
+syntax = "proto2";
+package org.microg.gms.tapandpay.backend.proto;
+
+// Wallet passes (loyalty, tickets, boarding passes, generic). Recovered from GMS 26.44.32
+// protobuf-lite message-info strings; notes in vendor/petal/wear-compat/research/PASSES.md.
+// The pass itself (jagv, a big oneof over every pass type) stays raw bytes: we only store it and
+// hand it back to Wallet, so modelling it would just be a way to drop fields.
+
+// jnic: google.protobuf.Timestamp
+message ValuablesTimestamp {
+    optional int64 seconds = 1;
+    optional int32 nanos = 2;
+}
+
+// jagc: a pass the client already holds
+message HeldValuable {
+    optional string id = 1;
+    optional int64 version = 2;
+}
+
+// jagd: g/valuables/syncvaluables request
+message SyncValuablesRequest {
+    repeated int32 capabilities = 1 [packed = true]; // izve
+    optional string timezone = 2;
+    repeated HeldValuable held = 3;
+    optional ValuablesTimestamp client_time = 6;
+    optional string country = 9;
+}
+
+// jagl: one pass in the sync answer
+message SyncedValuable {
+    optional int32 action = 1;      // jagi, raw 0..3
+    optional string id = 2;
+    optional int64 version = 3;
+    optional bytes valuable = 4;    // jagv, untouched
+}
+
+// jagm: g/valuables/syncvaluables response (fields 2..5 unused here)
+message SyncValuablesResponse {
+    repeated SyncedValuable valuables = 1;
+}
+
+// jaes: what IPayService.getValuables hands Wallet per pass
+message ValuableDataItem {
+    optional bytes valuable = 1;    // jagv
+}
+
+// jaev: getValuables / getValuablesFromServer ProtoSafeParcelable payload
+message ValuableDataItems {
+    repeated ValuableDataItem items = 1;
+    optional int32 state = 2;       // jaeu: 1 ABSENT, 2 PRESENT
+}

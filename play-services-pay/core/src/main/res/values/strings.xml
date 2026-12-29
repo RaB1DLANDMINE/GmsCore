@@ -1,0 +1,7 @@
+<resources>
+    <string name="wallet_pass_details">Pass details</string>
+    <string name="wallet_pass_loading">Loading pass…</string>
+    <string name="wallet_pass_missing">This pass isn’t available in the local Wallet cache.</string>
+    <string name="wallet_pass_barcode">Pass barcode</string>
+    <string name="wallet_pass_code_unavailable">This pass has no supported static barcode.</string>
+</resources>
