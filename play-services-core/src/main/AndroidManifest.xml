@@ -414,10 +414,10 @@
             </intent-filter>
         </receiver>
 
-        <!-- debug: adb-triggered CryptAuth device_key+authzen enroll + SignCrypt self-test for the Wear transfer -->
+        <!-- debug: CryptAuth enroll + SignCrypt self-test. never export this, any app could enroll keys on your account. needs root to poke now -->
         <receiver
             android:name="org.microg.gms.cryptauth.CryptAuthEnrollReceiver"
-            android:exported="true">
+            android:exported="false">
             <intent-filter>
                 <action android:name="org.microg.gms.cryptauth.ENROLL" />
                 <action android:name="org.microg.gms.cryptauth.FIDO_ENROLL" />
