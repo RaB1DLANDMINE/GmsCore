@@ -79,6 +79,8 @@ data class WalletSetupState(
     // Terms fetched from the watch profile; only the user's explicit action marks them accepted.
     val watchGoogleTerms: TermsResponse? = null,
     val watchTermsAccepted: Boolean = false,
+    // A real watch with stock GMS, not our watch profile: it accepts terms and stores the card itself.
+    val stockWatch: Boolean = false,
     // Issuer terms returned by checkeligibility (stock AcceptTosActivity); tokenizing waits for acceptance.
     val issuerTerms: IssuerTerms? = null,
     // True when Google offers more than one billing profile. Non-blocking: the returned
@@ -317,13 +319,18 @@ class WalletSetupViewModel(application: Application) : AndroidViewModel(applicat
         val card = verifiedCard ?: return
         if (!current.watchTermsAccepted) {
             runOperation(R.string.wallet_wear_checking_card) {
-                val terms = WearWalletClient(getApplication()).getGoogleTerms(account.name,
+                val watchTerms = WearWalletClient(getApplication()).getGoogleTerms(account.name,
                     watchNodeId, sessionId)
+                Log.i("GmsWalletSetup", if (watchTerms == null) "stock watch, using the phone's copy of the terms" else "microG watch terms")
+                val terms = watchTerms ?: withContext(Dispatchers.IO) {
+                    WalletBackendClient(getApplication(), account, sessionId,
+                        callingPackage = "com.google.android.gms").getTerms()
+                }
                 val url = Uri.parse(terms.field1.orEmpty())
                 if (url.scheme != "https" || url.host != "payments.google.com")
-                    throw IOException("Watch returned no reviewable Google Pay terms link")
-                state.value = current.copy(watchGoogleTerms = terms,
-                    message = "Review and accept Google Pay terms for the virtual watch")
+                    throw IOException("Google returned no reviewable Google Pay terms link")
+                state.value = current.copy(watchGoogleTerms = terms, stockWatch = watchTerms == null,
+                    message = "Review and accept the Google Pay terms for your watch")
             }
             return
         }
@@ -332,8 +339,9 @@ class WalletSetupViewModel(application: Application) : AndroidViewModel(applicat
             pendingWearEligibility = null
             val client = WalletBackendClient(getApplication(), account, sessionId,
                 callingPackage = "com.google.android.gms", targetWearAndroidId = targetWatchAndroidId)
-            var phoneEligible = false
-            val phoneResult = try {
+            // a stock watch does its own check, the phone's guess can only get in the way
+            var phoneEligible = current.stockWatch
+            val phoneResult = if (current.stockWatch) null else try {
                 val phoneEligibility = withContext(Dispatchers.IO) {
                     client.checkEligibility(card.callbackData, card.instrumentId, 22, 1)
                 }
@@ -351,10 +359,13 @@ class WalletSetupViewModel(application: Application) : AndroidViewModel(applicat
             val watchResult = try {
                 val watchEligibility = WearWalletClient(getApplication()).checkEligibility(
                     account.name, watchNodeId, sessionId, card.callbackData, card.instrumentId,
-                    acceptedTerms)
+                    acceptedTerms, current.stockWatch)
                 val terms = issuerTerms(watchEligibility)
+                Log.i("GmsWalletSetup", "watch eligibility: tsp=${watchEligibility.tsp ?: 0} " +
+                    "bundle=${watchEligibility.bundle_type ?: 0} receipt=${watchEligibility.eligibility_receipt?.size ?: 0} issuerTerms=${terms != null}")
                 val eligible = watchEligibility.tsp != null && watchEligibility.tsp != 0 &&
-                    watchEligibility.bundle_type == 2 &&
+                    (watchEligibility.bundle_type == 2 || current.stockWatch &&
+                        WearWalletClient.bundleName(watchEligibility.bundle_type) != null) &&
                     (watchEligibility.eligibility_receipt?.size ?: 0) > 0
                 if (eligible && phoneEligible) pendingWearEligibility = watchEligibility
                 state.value = current.copy(watchProvisionReady = eligible && phoneEligible && terms == null,
@@ -367,9 +378,10 @@ class WalletSetupViewModel(application: Application) : AndroidViewModel(applicat
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                Log.w("GmsWalletSetup", "watch eligibility failed: ${e.message?.take(120)}")
                 text(R.string.wallet_wear_watch_card_failed, e.message.orEmpty())
             }
-            state.value = (state.value ?: current).copy(message = "$phoneResult\n\n$watchResult", busy = false)
+            state.value = (state.value ?: current).copy(message = listOfNotNull(phoneResult, watchResult).joinToString("\n\n"), busy = false)
         }
     }
 
@@ -404,12 +416,13 @@ class WalletSetupViewModel(application: Application) : AndroidViewModel(applicat
                 tokenizeMutex.withLock {
                     WearWalletClient(getApplication()).tokenizeCard(account.name, watchNodeId,
                         sessionId, eligibility, card.instrumentId,
-                        current.cards.getOrNull(current.selectedCard)?.label ?: "Mastercard")
+                        current.cards.getOrNull(current.selectedCard)?.label ?: "Card")
                 }
             }
             val included = if ((response.status == 2 || response.status == 3) &&
                 response.payment_bundle?.delivery_option == 2) {
-                McbpBundleInspector.inspectInitial(response)
+                // only for the log line. the card is already on the watch, so this must never fail the flow
+                runCatching { McbpBundleInspector.inspectInitial(response) }.getOrNull()
             } else null
             Log.i("GmsWalletSetup", "watch tokenize status=${response.status ?: 0} " +
                 "bundleDelivery=${response.payment_bundle?.delivery_option ?: 0} " +

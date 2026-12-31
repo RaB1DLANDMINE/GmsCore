@@ -55,19 +55,24 @@ internal class WearWalletClient(private val context: Context) {
             parsed.watch_android_id?.takeIf { it != 0L })
     }
 
-    /** Fetch the Google Pay terms in the watch profile before asking for agreement. */
-    suspend fun getGoogleTerms(accountName: String, watchNodeId: String, sessionId: String): TermsResponse {
+    /**
+     * Google Pay terms from a microG watch profile. A real watch runs stock GMS and doesn't know this
+     * request: null means show the phone's copy, the watch accepts the terms itself in [checkEligibility].
+     */
+    suspend fun getGoogleTerms(accountName: String, watchNodeId: String, sessionId: String): TermsResponse? {
         val parsed = send(watchNodeId, WatchWalletRequest(operation = WatchWalletOperationRequest(
             account_name = accountName, session_id = sessionId, get_google_terms = true)))
-        val operation = parsed.operation ?: throw IOException("Watch did not return Google Pay terms")
-        operation.error?.let { throw IOException("Watch terms: ${it.utf8().take(100)}") }
-        return operation.google_terms ?: throw IOException("Watch did not return Google Pay terms")
+        val operation = parsed.operation ?: return null
+        operation.google_terms?.let { return it }
+        // our own watch side always says "<phase>: <reason>", stock sends a protobuf
+        operation.error?.let { if (isText(it)) throw IOException("Watch terms: ${it.utf8().take(100)}") }
+        return null
     }
 
     /** Accept the terms the user reviewed, then check eligibility in the watch profile. */
     suspend fun checkEligibility(accountName: String, watchNodeId: String, sessionId: String,
                                  callbackData: ByteString?, instrumentId: String,
-                                 acceptedGoogleTerms: TermsResponse): CheckEligibilityResponse {
+                                 acceptedGoogleTerms: TermsResponse, stockWatch: Boolean): CheckEligibilityResponse {
         val request = CheckEligibilityRequest(
             card = if (callbackData == null) CardReference(instrument_id = instrumentId) else null,
             callback_data = callbackData,
@@ -84,9 +89,10 @@ internal class WearWalletClient(private val context: Context) {
         val parsed = send(watchNodeId, WatchWalletRequest(operation = WatchWalletOperationRequest(
             account_name = accountName, session_id = sessionId,
             check_eligibility = WatchWalletCheckEligibilityArgs(request = request,
-                accepted_google_terms = acceptedGoogleTerms))), 90_000)
+                accept_google_terms = if (stockWatch) true else null,
+                accepted_google_terms = if (stockWatch) null else acceptedGoogleTerms))), 90_000)
         val operation = parsed.operation ?: throw IOException("Watch did not return Wallet operation result")
-        operation.error?.let { throw IOException("Watch eligibility: ${it.utf8().take(180)}") }
+        operation.error?.let { throw IOException("Watch eligibility: ${describeError(it)}") }
         return operation.check_eligibility?.response ?: throw IOException("Watch did not return card eligibility")
     }
 
@@ -94,7 +100,8 @@ internal class WearWalletClient(private val context: Context) {
     suspend fun tokenizeCard(accountName: String, watchNodeId: String, sessionId: String,
                              eligibility: CheckEligibilityResponse, instrumentId: String,
                              displayName: String): TokenizeCardResponse {
-        if (eligibility.bundle_type != 2) throw IOException("Watch returned an unsupported payment bundle")
+        val bundle = bundleName(eligibility.bundle_type)
+            ?: throw IOException("Watch returned an unsupported payment bundle")
         val receipt = eligibility.eligibility_receipt?.takeIf { it.size > 0 }
             ?: throw IOException("Watch eligibility receipt is missing")
         val request = TokenizeCardRequest(
@@ -107,10 +114,10 @@ internal class WearWalletClient(private val context: Context) {
         )
         val parsed = send(watchNodeId, WatchWalletRequest(operation = WatchWalletOperationRequest(
             account_name = accountName, session_id = sessionId,
-            tokenize_card = WatchWalletTokenizeArgs(request = request, bundle_type = "mcbp_bundle",
+            tokenize_card = WatchWalletTokenizeArgs(request = request, bundle_type = bundle,
                 display_name = displayName.take(80)))), 170_000)
         val operation = parsed.operation ?: throw IOException("Watch did not return tokenization result")
-        operation.error?.let { throw IOException("Watch tokenization: ${it.utf8().take(180)}") }
+        operation.error?.let { throw IOException("Watch tokenization: ${describeError(it)}") }
         return operation.tokenize_card?.response ?: throw IOException("Watch did not return card tokenization")
     }
 
@@ -196,9 +203,48 @@ internal class WearWalletClient(private val context: Context) {
         return WatchWalletResponse.ADAPTER.decode(response.data)
     }
 
-    private companion object {
-        const val PATH = "/tapandpay/proxy/v2"
-        val SUPPORTED_TSPS = listOf(3, 4, 5, 7, 9, 8, 11, 10, 19, 17, 18, 22, 24, 23)
-        val SUPPORTED_BUNDLES = listOf(1, 2, 3, 12, 7, 25, 8, 9, 18, 22, 24, 31, 23, 30)
+    companion object {
+        private const val PATH = "/tapandpay/proxy/v2"
+
+        /** gnih.a, keyed by iylk wire value. */
+        fun bundleName(type: Int?): String? = when (type) {
+            1 -> "visa_bundle"
+            2 -> "mcbp_bundle"
+            7 -> "canonical_interac_bundle"
+            8 -> "canonical_eftpos_bundle"
+            9 -> "canonical_mc_bundle"
+            12 -> "amex2_bundle"
+            14 -> "felica_bundle"
+            18 -> "canonical_elo_bundle"
+            22 -> "canonical_mir_bundle"
+            23 -> "canonical_jcb_bundle"
+            24 -> "canonical_pure_bundle"
+            25 -> "canonical_discover_v2_bundle"
+            30 -> "canonical_wise_bundle"
+            31 -> "canonical_cpace_bundle"
+            else -> null
+        }
+
+        internal fun isText(error: ByteString): Boolean =
+            error.size > 0 && error.utf8().all { it in ' '..'~' }
+
+        /** hqtb from a stock watch: field 1 is the error code, the rest is for its own UI. */
+        internal fun describeError(error: ByteString): String {
+            if (isText(error)) return error.utf8().take(180)
+            var code = 0
+            if (error.size > 1 && error[0].toInt() == 0x08) {
+                var i = 1
+                var shift = 0
+                while (i < error.size && shift < 28) {
+                    val b = error[i++].toInt()
+                    code = code or ((b and 0x7f) shl shift)
+                    if (b and 0x80 == 0) break
+                    shift += 7
+                }
+            }
+            return "Google Wallet on the watch refused it (error $code)"
+        }
+        private val SUPPORTED_TSPS = listOf(3, 4, 5, 7, 9, 8, 11, 10, 19, 17, 18, 22, 24, 23)
+        private val SUPPORTED_BUNDLES = listOf(1, 2, 3, 12, 7, 25, 8, 9, 18, 22, 24, 31, 23, 30)
     }
 }

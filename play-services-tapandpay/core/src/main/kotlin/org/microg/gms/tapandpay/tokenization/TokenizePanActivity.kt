@@ -411,13 +411,15 @@ class TokenizePanActivity : FragmentActivity() {
                     }
                 } else if (wearHandoff) {
                     content.addView(appearance.space(12))
-                    content.addView(summaryPanel("Next", "Add the card to the virtual watch. It will appear as pending while contactless payment support is being built."))
-                    action.text = "Add to virtual watch"
+                    content.addView(summaryPanel("Next", if (state.stockWatch) "Add the card to your watch. Your bank may ask for one more check."
+                        else "Add the card to the virtual watch. It will appear as pending while contactless payment support is being built."))
+                    action.text = if (state.stockWatch) "Add to watch" else "Add to virtual watch"
                     action.isEnabled = !state.busy
                     action.setOnClickListener {
                         AlertDialog.Builder(this)
-                            .setTitle("Add card to virtual watch?")
-                            .setMessage("Your issuer may create a payment token for this profile. It will appear as pending and cannot be used to pay yet.")
+                            .setTitle(if (state.stockWatch) "Add card to your watch?" else "Add card to virtual watch?")
+                            .setMessage(if (state.stockWatch) getString(R.string.wallet_wear_add_confirm)
+                                else "Your issuer may create a payment token for this profile. It will appear as pending and cannot be used to pay yet.")
                             .setNegativeButton(android.R.string.cancel, null)
                             .setPositiveButton("Add card") { _, _ ->
                                 model.provisionWatchCard(currentAccount(), watchNodeId)
@@ -448,9 +450,9 @@ class TokenizePanActivity : FragmentActivity() {
             Step.GOOGLE_TERMS -> {
                 stepLabel.text = "WALLET · 3 OF 3"
                 heading.text = "Google Pay terms for Watch"
-                description.text = "Review these terms before adding the card to the virtual watch."
+                description.text = "Review these terms before adding the card to your watch."
                 val url = state.watchGoogleTerms!!.field1.orEmpty()
-                content.addView(summaryPanel("Review terms", "Open the Google Pay terms for the Watch profile."))
+                content.addView(summaryPanel("Review terms", "Agreeing lets your watch accept the Google Pay terms for this account."))
                 content.addView(appearance.space(12))
                 content.addView(appearance.text("Open Google Pay terms ↗", 16f, bold = true).apply {
                     setTextColor(appearance.accent)
@@ -502,11 +504,13 @@ class TokenizePanActivity : FragmentActivity() {
             Step.RESULT -> {
                 stepLabel.text = "WALLET · COMPLETE"
                 heading.text = if (wearHandoff) "Check your watch" else "Phone setup result"
-                description.text = if (wearHandoff)
+                description.text = if (state.stockWatch) "Your watch has answered. Any last step happens on the watch."
+                else if (wearHandoff)
                     "The card request was sent to your virtual watch. Payment remains pending until microG can handle contactless transactions."
                 else "This microG build does not yet provide contactless payments on the phone."
                 content.addView(summaryPanel("What happens next",
-                    if (wearHandoff) "Open Wear Wallet in the Watch profile to see the pending card."
+                    if (state.stockWatch) state.message
+                    else if (wearHandoff) "Open Wear Wallet in the Watch profile to see the pending card."
                     else "You can still use Wallet for saved cards and passes."))
                 if (!wearHandoff) {
                     content.addView(appearance.space(12))

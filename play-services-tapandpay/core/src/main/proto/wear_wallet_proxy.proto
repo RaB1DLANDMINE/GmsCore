@@ -40,12 +40,15 @@ message WatchWalletOperationRequest {
   optional WatchListActivationMethodsArgs list_activation_methods = 11;
   optional WatchSelectActivationArgs select_activation_method = 12;
   optional WatchSubmitActivationCodeArgs submit_activation_code = 13;
-  optional bool get_google_terms = 14;
+  // 1000 and up = ours, only a microG watch knows them. stock uses the low numbers for other things
+  optional bool get_google_terms = 1000;
 }
 
 message WatchWalletCheckEligibilityArgs {
   optional org.microg.gms.tapandpay.backend.proto.CheckEligibilityRequest request = 1;
-  optional org.microg.gms.tapandpay.backend.proto.TermsResponse accepted_google_terms = 2;
+  // hqrp.d: stock watch fetches and accepts the Google Pay terms itself before the check (gorg)
+  optional bool accept_google_terms = 2;
+  optional org.microg.gms.tapandpay.backend.proto.TermsResponse accepted_google_terms = 1000;
 }
 
 // hqzq / hqtg / hqsp. The response carries a watch-issued eligibility receipt.
@@ -55,7 +58,7 @@ message WatchWalletOperationReply {
   optional WatchListActivationMethodsReply list_activation_methods = 8;
   optional WatchSelectedActivationReply selected_activation_method = 9;
   optional WatchSubmitActivationCodeReply submitted_activation_code = 10;
-  optional org.microg.gms.tapandpay.backend.proto.TermsResponse google_terms = 11;
+  optional org.microg.gms.tapandpay.backend.proto.TermsResponse google_terms = 1000;
   optional bytes error = 1;
 }
 
@@ -68,7 +71,7 @@ message WatchWalletCheckEligibilityReply {
 message WatchWalletTokenizeArgs {
   optional org.microg.gms.tapandpay.backend.proto.TokenizeCardRequest request = 1;
   optional string bundle_type = 2;
-  optional string display_name = 3; // local card label for the virtual watch card list
+  optional string display_name = 1000; // local card label for the virtual watch card list
 }
 
 message WatchWalletTokenizeReply {
