@@ -612,6 +612,19 @@ public class WearableServiceImpl extends IWearableService.Stub {
         if (super.onTransact(code, data, reply, flags)) return true;
         // ConsentClient lives in raw txn land, see WearConsentStore
         if (WearConsentStore.handle(context, code, data, reply)) return true;
+        // 59 = sendMessage, 60 = sendRequest, both with MessageOptions on the end. only a priority in there, we have one lane anyway
+        if (code == 59 || code == 60) {
+            data.setDataPosition(0);
+            data.enforceInterface(DESCRIPTOR);
+            IWearableCallbacks cb = IWearableCallbacks.Stub.asInterface(data.readStrongBinder());
+            String nodeId = data.readString();
+            String path = data.readString();
+            byte[] payload = data.createByteArray();
+            if (code == 59) sendMessage(cb, nodeId, path, payload);
+            else sendRequest(cb, nodeId, path, payload);
+            if (reply != null) reply.writeNoException();
+            return true;
+        }
         // 106-109 = ClearcutLoggingClient (counter/logEvent/timer/flush), companion sdk awaits the task. eat it, say ok
         if (code >= 106 && code <= 109) {
             data.setDataPosition(0);

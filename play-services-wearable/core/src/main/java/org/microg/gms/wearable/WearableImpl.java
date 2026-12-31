@@ -730,10 +730,13 @@ public class WearableImpl {
         listeners.get(packageName).add(new ListenerInfo(listener, filters));
     }
 
-    public void removeListener(IWearableListener listener) {
+    public synchronized void removeListener(IWearableListener listener) {
+        if (listener == null) return;
         for (List<ListenerInfo> list : listeners.values()) {
             for (int i = 0; i < list.size(); i++) {
-                if (list.get(i).listener.equals(listener)) {
+                // every call hands us a fresh proxy, only the binder underneath is the same. compare proxies and nothing
+                // ever gets removed, then the dead listener eats the next request
+                if (list.get(i).listener.asBinder().equals(listener.asBinder())) {
                     list.remove(i);
                     i--;
                 }

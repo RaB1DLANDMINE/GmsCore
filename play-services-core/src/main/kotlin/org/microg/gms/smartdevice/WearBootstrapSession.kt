@@ -5,10 +5,12 @@ import android.app.KeyguardManager
 import android.content.Context
 import android.util.Log
 import com.google.android.gms.BuildConfig
+import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
 import org.microg.gms.checkin.LastCheckinInfo
 import org.microg.gms.cryptauth.CryptAuthKeyStore
+import org.microg.gms.cryptauth.enrollAccountKeys
 import org.microg.gms.fido.core.transport.CtapStatus
 
 /**
@@ -61,6 +63,9 @@ class WearBootstrapSession private constructor(
         private set
     var sawAuthResponse = false
         private set
+    /** Per-account outcome from the watch, null until it sends one. */
+    var transferResults: JSONArray? = null
+        private set
 
     companion object { private const val TAG = "GmsDirectTransfer" }
 
@@ -93,8 +98,19 @@ class WearBootstrapSession private constructor(
             }
             json.has("accountBootstrapPayload") -> onAccountBootstrap(json.getJSONObject("accountBootstrapPayload"))
             json.has("accountTransferResults") -> {
-                Log.i(TAG, "bootstrap: RX transfer results (${json.getJSONArray("accountTransferResults").length()})")
-                finish("The watch returned a transfer result, but account copy was not verified")
+                val results = json.getJSONArray("accountTransferResults")
+                transferResults = results
+                Log.i(TAG, "bootstrap: RX transfer results " + (0 until results.length()).joinToString {
+                    "result=${results.optJSONObject(it)?.optInt("RESULT", -1)}"
+                })
+                if ((0 until results.length()).any { results.optJSONObject(it)?.optInt("RESULT") == 1 }) {
+                    terminal = true
+                    succeeded = true
+                    WearTransferProgress.finish(true, "Account copied to your watch.")
+                } else {
+                    succeeded = false
+                    finish("The watch couldn't add the account.")
+                }
                 emptyList()
             }
             else -> { Log.i(TAG, "bootstrap: RX other payload"); emptyList() }
@@ -121,12 +137,10 @@ class WearBootstrapSession private constructor(
             Log.i(TAG, "bootstrap: watch did not advertise the account UI flow")
             return null
         }
-        val store = CryptAuthKeyStore(context)
-        val accounts = AccountManager.get(context).getAccountsByType("com.google")
-            .map { it.name }.filter { store.get(it) != null }
+        val accounts = AccountManager.get(context).getAccountsByType("com.google").map { it.name }
         if (accounts.isEmpty()) {
             terminal = true
-            Log.i(TAG, "bootstrap: no eligible Google account")
+            Log.i(TAG, "bootstrap: no Google account on this phone")
             return null
         }
         val account = WearTransferProgress.confirm(context, watch, accounts)
@@ -134,6 +148,17 @@ class WearBootstrapSession private constructor(
             finish("Account selection was cancelled or timed out")
             Log.i(TAG, "bootstrap: local confirmation did not complete")
             return null
+        }
+        // fresh install = no keys yet. nothing else enrolls them, so without this setup hangs on "obtaining account info"
+        if (CryptAuthKeyStore(context).get(account) == null) {
+            WearTransferProgress.update("Registering this phone with Google…")
+            val result = runCatching { runBlocking { context.enrollAccountKeys(account) } }
+                .getOrElse { "enroll threw ${it.javaClass.simpleName}: ${it.message}" }
+            Log.i(TAG, "bootstrap: key enroll: $result")
+            if (CryptAuthKeyStore(context).get(account) == null) {
+                finish("Google didn't accept this phone's keys. No account was copied.")
+                return null
+            }
         }
         WearTransferProgress.update("Confirmed. Waiting for the watch to open account setup…")
         val selected = JSONObject().put("name", account).put("type", "com.google")

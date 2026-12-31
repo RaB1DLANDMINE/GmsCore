@@ -8,6 +8,7 @@ import android.system.OsConstants;
 import android.system.StructPollfd;
 import android.util.Log;
 
+import org.json.JSONArray;
 import org.microg.gms.cryptauth.D2dConnectionContext;
 import org.microg.gms.cryptauth.Ukey2Server;
 
@@ -35,18 +36,28 @@ final class D2dTransferController {
     private static final byte SUPPORTED_ENC = (byte) (ENC_NONE | ENC_UKEY2);
     private static final AtomicBoolean ACTIVE = new AtomicBoolean();
 
-    static void startObserver(Context context, ParcelFileDescriptor fromWatch, ParcelFileDescriptor toWatch) {
+    /** Tells the companion app how it went. It waits forever otherwise, even with the pipes closed. */
+    interface Outcome {
+        void onResults(JSONArray results);
+
+        void onFailed();
+    }
+
+    static void startObserver(Context context, ParcelFileDescriptor fromWatch, ParcelFileDescriptor toWatch, Outcome outcome) {
         if (!ACTIVE.compareAndSet(false, true)) {
             try (ParcelFileDescriptor ignoredFrom = fromWatch; ParcelFileDescriptor ignoredTo = toWatch) {
                 Log.i(TAG, "d2d: another transfer is active");
             } catch (java.io.IOException e) {
                 Log.w(TAG, "d2d: could not close duplicate transfer pipes");
             }
+            outcome.onFailed();
             return;
         }
         Thread t = new Thread(() -> {
             try {
-                run(context, fromWatch, toWatch);
+                JSONArray results = run(context, fromWatch, toWatch);
+                if (results != null) outcome.onResults(results);
+                else outcome.onFailed();
             } finally {
                 ACTIVE.set(false);
             }
@@ -55,7 +66,8 @@ final class D2dTransferController {
         t.start();
     }
 
-    private static void run(Context context, ParcelFileDescriptor fromWatch, ParcelFileDescriptor toWatch) {
+    /** @return what the watch said about each account, null if it never got that far */
+    private static JSONArray run(Context context, ParcelFileDescriptor fromWatch, ParcelFileDescriptor toWatch) {
         boolean waitingForWatch = false;
         boolean sawAuthResponse = false;
         try (DataInputStream in = new DataInputStream(new ParcelFileDescriptor.AutoCloseInputStream(fromWatch));
@@ -71,7 +83,7 @@ final class D2dTransferController {
             Log.i(TAG, "d2d: watch chose encryption 0x" + Integer.toHexString(enc));
             if (enc != ENC_UKEY2) {
                 Log.w(TAG, "d2d: unexpected encryption choice, only Ukey2 wired; bailing");
-                return;
+                return null;
             }
 
             // 3. Ukey2 handshake, server role: ClientInit -> ServerInit -> ClientFinished
@@ -96,7 +108,7 @@ final class D2dTransferController {
                     msg = ctx.decode(frame);
                 } catch (Exception e) {
                     Log.w(TAG, "d2d: decode failed on frame " + frame.length + "B: " + e.getClass().getSimpleName());
-                    return;
+                    return null;
                 }
                 n++;
                 Log.i(TAG, "d2d: RX message #" + n + " (" + msg.length + " bytes)");
@@ -114,7 +126,7 @@ final class D2dTransferController {
                     waitingForWatch = true;
                     writeReply(out, ctx, start);
                 }
-                if (session.getTerminal()) return;
+                if (session.getTerminal()) return session.getTransferResults();
             }
         } catch (SocketTimeoutException e) {
             Log.i(TAG, sawAuthResponse ? "d2d: follow-up observation window expired" : "d2d: timed out waiting for a watch message");
@@ -127,6 +139,7 @@ final class D2dTransferController {
                         : "Account setup ended before the watch responded");
             }
         }
+        return null;
     }
 
     private static void writeReply(DataOutputStream out, D2dConnectionContext ctx, byte[] reply) throws java.io.IOException {

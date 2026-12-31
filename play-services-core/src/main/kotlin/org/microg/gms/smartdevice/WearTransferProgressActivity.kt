@@ -116,6 +116,9 @@ class WearTransferProgressActivity : Activity() {
     }
 
     private fun render() {
+        // get out of the companion app's way, it carries on underneath
+        if (WearTransferProgress.finished && WearTransferProgress.ok) main.postDelayed({ finish() }, 2500)
+        closeButton.setText(if (WearTransferProgress.finished) android.R.string.ok else android.R.string.cancel)
         titleView.text = WearTransferProgress.title
         statusView.text = WearTransferProgress.status
         val choosing = request != null && request === WearTransferProgress.confirmation
